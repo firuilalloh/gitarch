@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { LayoutGrid, Grid3x3, List, LogOut, Plus, Search, Trash2 } from 'lucide-vue-next'
 import { useAuth } from '../composables/useAuth.js'
 
 const router = useRouter()
@@ -96,11 +97,13 @@ function handleLogout() {
 <template>
   <div class="min-h-dvh w-full">
     <!-- Top Navbar Glass -->
-    <nav class="sticky top-0 z-20 border-b border-white/70 bg-white/65 backdrop-blur-xl">
+    <nav
+      class="sticky top-0 z-20 border-b border-studio-surface/70 bg-studio-surface/65 backdrop-blur-xl"
+    >
       <div class="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
         <div class="flex items-center gap-2.5">
           <div
-            class="flex h-8 w-8 items-center justify-center rounded-lg bg-studio-ink text-white shadow-xs"
+            class="flex h-8 w-8 items-center justify-center rounded-lg bg-studio-ink text-studio-surface shadow-xs"
           >
             <svg
               class="h-4 w-4"
@@ -113,31 +116,23 @@ function handleLogout() {
               <path d="M12 22V12M3 7l9 5 9-5" />
             </svg>
           </div>
-          <span class="text-sm font-bold tracking-tight text-[#1E1B4B]">GitArch</span>
+          <span class="text-sm font-bold tracking-tight text-studio-ink">GitArch</span>
         </div>
 
         <div class="flex items-center gap-3">
           <div
-            class="hidden items-center gap-2 rounded-full border border-white/80 bg-white/70 px-3 py-1 text-xs text-[#4B5563] sm:flex"
+            class="hidden items-center gap-2 rounded-full border border-studio-surface/80 bg-studio-surface/70 px-3 py-1 text-xs text-studio-ink/75 sm:flex"
           >
             <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
-            <span class="font-medium text-[#1E1B4B]">{{ user?.name || 'Arsitek Studio' }}</span>
+            <span class="font-medium text-studio-ink">{{ user?.name || 'Arsitek Studio' }}</span>
           </div>
 
           <button
             type="button"
-            class="flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white/90 px-3 py-1.5 text-xs font-medium text-[#374151] transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+            class="flex items-center gap-1.5 rounded-xl border border-studio-line bg-studio-surface/90 px-3 py-1.5 text-xs font-medium text-studio-ink/80 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
             @click="handleLogout"
           >
-            <svg
-              class="h-3.5 w-3.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
-            </svg>
+            <LogOut class="h-3.5 w-3.5" />
             <span>Logout</span>
           </button>
         </div>
@@ -150,53 +145,38 @@ function handleLogout() {
       <div class="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <button
           type="button"
-          class="inline-flex items-center justify-center gap-2 rounded-xl bg-[#4F46E5] px-4 py-2.5 text-xs font-semibold text-white shadow-sm shadow-[#4F46E5]/25 transition hover:bg-[#4338CA]"
+          class="inline-flex items-center justify-center gap-2 rounded-xl bg-studio-accent px-4 py-2.5 text-xs font-semibold text-studio-surface shadow-sm shadow-studio-accent/25 transition hover:bg-studio-accent-hover"
           @click="createProject"
         >
-          <svg
-            class="h-4 w-4"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.2"
-          >
-            <path d="M12 5v14M5 12h14" />
-          </svg>
+          <Plus class="h-4 w-4" :stroke-width="2.2" />
           <span>Project Baru</span>
         </button>
       </div>
 
       <!-- Toolbar: Search + View Mode Switcher -->
       <div
-        class="mb-6 flex flex-col justify-between gap-3 rounded-2xl border border-white/80 bg-white/65 p-3 shadow-xs backdrop-blur-md sm:flex-row sm:items-center"
+        class="mb-6 flex flex-col justify-between gap-3 rounded-2xl border border-studio-surface/80 bg-studio-surface/65 p-3 shadow-xs backdrop-blur-md sm:flex-row sm:items-center"
       >
         <!-- Search -->
         <div class="relative flex-1 sm:max-w-xs">
-          <svg
-            class="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#9CA3AF]"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-          >
-            <circle cx="11" cy="11" r="8" />
-            <path d="m21 21-4.3-4.3" />
-          </svg>
+          <Search
+            class="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-studio-muted/70"
+          />
           <input
             v-model="searchQuery"
             type="text"
             placeholder="Cari nama project atau tipe..."
-            class="w-full rounded-xl border border-[#E5E7EB]/80 bg-white/90 py-1.5 pr-3 pl-8.5 text-xs text-[#1E1B4B] outline-none transition placeholder:text-[#9CA3AF] focus:border-[#4F46E5]"
+            class="w-full rounded-xl border border-studio-line/80 bg-studio-surface/90 py-1.5 pr-3 pl-8.5 text-xs text-studio-ink outline-none transition placeholder:text-studio-muted/70 focus:border-studio-accent"
           />
         </div>
 
         <!-- Right Controls: Count + Layout Switcher -->
         <div class="flex items-center justify-between gap-3 sm:justify-end">
-          <span class="font-mono text-[11px] text-[#6B7280]">
+          <span class="font-mono text-[11px] text-studio-muted">
             {{ filteredProjects.length }} PROJECT
           </span>
 
-          <div class="inline-flex rounded-xl border border-[#E5E7EB]/80 bg-[#F3F4F6]/80 p-1">
+          <div class="inline-flex rounded-xl border border-studio-line/80 bg-studio-tint/80 p-1">
             <!-- Large Grid Button -->
             <button
               type="button"
@@ -204,23 +184,12 @@ function handleLogout() {
               class="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium transition"
               :class="
                 viewMode === 'large'
-                  ? 'bg-white text-[#1E1B4B] shadow-xs'
-                  : 'text-[#6B7280] hover:text-[#1E1B4B]'
+                  ? 'bg-studio-surface text-studio-ink shadow-xs'
+                  : 'text-studio-muted hover:text-studio-ink'
               "
               @click="viewMode = 'large'"
             >
-              <svg
-                class="h-3.5 w-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <rect x="3" y="3" width="7" height="7" rx="1" />
-                <rect x="14" y="3" width="7" height="7" rx="1" />
-                <rect x="3" y="14" width="7" height="7" rx="1" />
-                <rect x="14" y="14" width="7" height="7" rx="1" />
-              </svg>
+              <LayoutGrid class="h-3.5 w-3.5" />
               <span class="hidden md:inline">Large</span>
             </button>
 
@@ -231,25 +200,12 @@ function handleLogout() {
               class="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium transition"
               :class="
                 viewMode === 'compact'
-                  ? 'bg-white text-[#1E1B4B] shadow-xs'
-                  : 'text-[#6B7280] hover:text-[#1E1B4B]'
+                  ? 'bg-studio-surface text-studio-ink shadow-xs'
+                  : 'text-studio-muted hover:text-studio-ink'
               "
               @click="viewMode = 'compact'"
             >
-              <svg
-                class="h-3.5 w-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <rect x="3" y="3" width="4" height="4" rx="0.5" />
-                <rect x="10" y="3" width="4" height="4" rx="0.5" />
-                <rect x="17" y="3" width="4" height="4" rx="0.5" />
-                <rect x="3" y="10" width="4" height="4" rx="0.5" />
-                <rect x="10" y="10" width="4" height="4" rx="0.5" />
-                <rect x="17" y="10" width="4" height="4" rx="0.5" />
-              </svg>
+              <Grid3x3 class="h-3.5 w-3.5" />
               <span class="hidden md:inline">Compact</span>
             </button>
 
@@ -260,20 +216,12 @@ function handleLogout() {
               class="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium transition"
               :class="
                 viewMode === 'list'
-                  ? 'bg-white text-[#1E1B4B] shadow-xs'
-                  : 'text-[#6B7280] hover:text-[#1E1B4B]'
+                  ? 'bg-studio-surface text-studio-ink shadow-xs'
+                  : 'text-studio-muted hover:text-studio-ink'
               "
               @click="viewMode = 'list'"
             >
-              <svg
-                class="h-3.5 w-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
-              </svg>
+              <List class="h-3.5 w-3.5" />
               <span class="hidden md:inline">List</span>
             </button>
           </div>
@@ -285,24 +233,29 @@ function handleLogout() {
         <div
           v-for="project in filteredProjects"
           :key="project.id"
-          class="group cursor-pointer overflow-hidden rounded-2xl border border-white/90 bg-white/75 shadow-xs backdrop-blur-md transition duration-200 hover:-translate-y-1 hover:border-indigo-200 hover:shadow-lg hover:shadow-indigo-950/5"
+          class="group cursor-pointer overflow-hidden rounded-2xl border border-studio-surface/90 bg-studio-surface/75 shadow-xs backdrop-blur-md transition duration-200 hover:-translate-y-1 hover:border-studio-accent/30 hover:shadow-lg hover:shadow-studio-ink/5"
           @click="openProject(project.id)"
         >
           <!-- Blueprint Preview Canvas -->
           <div
-            class="relative flex h-44 items-center justify-center overflow-hidden border-b border-[#EEF2FF] bg-[#F8FAFC] p-4"
+            class="relative flex h-44 items-center justify-center overflow-hidden border-b border-studio-line bg-studio-tint p-4"
             style="
-              background-image: linear-gradient(
+              background-image:
+                linear-gradient(
                   to right,
-                  rgba(99, 102, 241, 0.08) 1px,
+                  color-mix(in srgb, var(--color-studio-accent) 8%, transparent) 1px,
                   transparent 1px
                 ),
-                linear-gradient(to bottom, rgba(99, 102, 241, 0.08) 1px, transparent 1px);
+                linear-gradient(
+                  to bottom,
+                  color-mix(in srgb, var(--color-studio-accent) 8%, transparent) 1px,
+                  transparent 1px
+                );
               background-size: 16px 16px;
             "
           >
             <span
-              class="absolute top-3 left-3 rounded-md border border-white/80 bg-white/85 px-2 py-0.5 font-mono text-[10px] font-medium text-[#4F46E5] backdrop-blur-xs"
+              class="absolute top-3 left-3 rounded-md border border-studio-surface/80 bg-studio-surface/85 px-2 py-0.5 font-mono text-[10px] font-medium text-studio-accent backdrop-blur-xs"
             >
               {{ project.width }}×{{ project.length }}M • {{ project.width * project.length }}M²
             </span>
@@ -310,20 +263,10 @@ function handleLogout() {
             <button
               type="button"
               title="Hapus project"
-              class="absolute top-3 right-3 rounded-lg border border-[#E5E7EB] bg-white/90 p-1.5 text-[#9CA3AF] opacity-0 transition group-hover:opacity-100 hover:border-red-200 hover:text-red-500"
+              class="absolute top-3 right-3 rounded-lg border border-studio-line bg-studio-surface/90 p-1.5 text-studio-muted/70 opacity-0 transition group-hover:opacity-100 hover:border-red-200 hover:text-red-500"
               @click="deleteProject(project.id, $event)"
             >
-              <svg
-                class="h-3.5 w-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <path
-                  d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
-                />
-              </svg>
+              <Trash2 class="h-3.5 w-3.5" />
             </button>
 
             <!-- Mini SVG Floor Plan -->
@@ -336,8 +279,8 @@ function handleLogout() {
                 y="8"
                 width="84"
                 height="104"
-                fill="#FFFFFF"
-                stroke="#1E1B4B"
+                fill="var(--color-studio-surface)"
+                stroke="var(--color-studio-ink)"
                 stroke-width="1.5"
               />
               <rect
@@ -349,7 +292,7 @@ function handleLogout() {
                 :height="r.h"
                 :fill="r.color"
                 fill-opacity="0.45"
-                stroke="#1E1B4B"
+                stroke="var(--color-studio-ink)"
                 stroke-width="0.8"
               />
             </svg>
@@ -359,20 +302,20 @@ function handleLogout() {
           <div class="p-4">
             <div class="flex items-start justify-between gap-2">
               <div>
-                <h2 class="text-sm font-bold text-[#1E1B4B] group-hover:text-[#4F46E5]">
+                <h2 class="text-sm font-bold text-studio-ink group-hover:text-studio-accent">
                   {{ project.title }}
                 </h2>
-                <p class="mt-0.5 text-[11px] text-[#6B7280]">{{ project.tag }}</p>
+                <p class="mt-0.5 text-[11px] text-studio-muted">{{ project.tag }}</p>
               </div>
               <span
-                class="rounded-md bg-[#EEF2FF] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#4F46E5]"
+                class="rounded-md bg-studio-accent/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-studio-accent"
               >
                 KDB {{ project.kdb }}%
               </span>
             </div>
 
             <div
-              class="mt-4 flex items-center justify-between border-t border-[#F3F4F6] pt-3 text-[11px] text-[#6B7280]"
+              class="mt-4 flex items-center justify-between border-t border-studio-line pt-3 text-[11px] text-studio-muted"
             >
               <span>{{ project.rooms }} Ruang Terencana</span>
               <span>{{ project.updatedAt }}</span>
@@ -383,24 +326,16 @@ function handleLogout() {
         <!-- Card Tambah Project Baru -->
         <button
           type="button"
-          class="flex min-h-[260px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-indigo-200/80 bg-white/40 p-6 text-center transition hover:border-[#4F46E5] hover:bg-white/70"
+          class="flex min-h-[260px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-studio-accent/30 bg-studio-surface/40 p-6 text-center transition hover:border-studio-accent hover:bg-studio-surface/70"
           @click="createProject"
         >
           <div
-            class="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-50 text-[#4F46E5]"
+            class="flex h-11 w-11 items-center justify-center rounded-2xl bg-studio-accent/10 text-studio-accent"
           >
-            <svg
-              class="h-5 w-5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <path d="M12 5v14M5 12h14" />
-            </svg>
+            <Plus class="h-5 w-5" />
           </div>
-          <span class="mt-3 text-xs font-bold text-[#1E1B4B]">Buat Denah Baru</span>
-          <span class="mt-1 max-w-[200px] text-[11px] text-[#6B7280]">
+          <span class="mt-3 text-xs font-bold text-studio-ink">Buat Denah Baru</span>
+          <span class="mt-1 max-w-[200px] text-[11px] text-studio-muted">
             Mulai dari prompt AI atau pilih ukuran kavling kosong
           </span>
         </button>
@@ -414,18 +349,23 @@ function handleLogout() {
         <div
           v-for="project in filteredProjects"
           :key="project.id"
-          class="group cursor-pointer rounded-2xl border border-white/90 bg-white/80 p-3.5 shadow-xs backdrop-blur-md transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"
+          class="group cursor-pointer rounded-2xl border border-studio-surface/90 bg-studio-surface/80 p-3.5 shadow-xs backdrop-blur-md transition hover:-translate-y-0.5 hover:border-studio-accent/30 hover:shadow-md"
           @click="openProject(project.id)"
         >
           <div
-            class="mb-3 flex h-24 items-center justify-center rounded-xl border border-[#EEF2FF] bg-[#F8FAFC]"
+            class="mb-3 flex h-24 items-center justify-center rounded-xl border border-studio-line bg-studio-tint"
             style="
-              background-image: linear-gradient(
+              background-image:
+                linear-gradient(
                   to right,
-                  rgba(99, 102, 241, 0.08) 1px,
+                  color-mix(in srgb, var(--color-studio-accent) 8%, transparent) 1px,
                   transparent 1px
                 ),
-                linear-gradient(to bottom, rgba(99, 102, 241, 0.08) 1px, transparent 1px);
+                linear-gradient(
+                  to bottom,
+                  color-mix(in srgb, var(--color-studio-accent) 8%, transparent) 1px,
+                  transparent 1px
+                );
               background-size: 12px 12px;
             "
           >
@@ -435,8 +375,8 @@ function handleLogout() {
                 y="8"
                 width="84"
                 height="104"
-                fill="#FFFFFF"
-                stroke="#1E1B4B"
+                fill="var(--color-studio-surface)"
+                stroke="var(--color-studio-ink)"
                 stroke-width="1.5"
               />
               <rect
@@ -448,17 +388,17 @@ function handleLogout() {
                 :height="r.h"
                 :fill="r.color"
                 fill-opacity="0.5"
-                stroke="#1E1B4B"
+                stroke="var(--color-studio-ink)"
                 stroke-width="0.8"
               />
             </svg>
           </div>
 
-          <h2 class="truncate text-xs font-bold text-[#1E1B4B] group-hover:text-[#4F46E5]">
+          <h2 class="truncate text-xs font-bold text-studio-ink group-hover:text-studio-accent">
             {{ project.title }}
           </h2>
           <div
-            class="mt-1.5 flex items-center justify-between font-mono text-[10px] text-[#6B7280]"
+            class="mt-1.5 flex items-center justify-between font-mono text-[10px] text-studio-muted"
           >
             <span>{{ project.width }}×{{ project.length }}m • {{ project.rooms }}R</span>
             <span>{{ project.updatedAt }}</span>
@@ -467,30 +407,30 @@ function handleLogout() {
 
         <button
           type="button"
-          class="flex min-h-[164px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-indigo-200/80 bg-white/40 p-4 text-center transition hover:border-[#4F46E5] hover:bg-white/70"
+          class="flex min-h-[164px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-studio-accent/30 bg-studio-surface/40 p-4 text-center transition hover:border-studio-accent hover:bg-studio-surface/70"
           @click="createProject"
         >
-          <span class="text-lg font-bold text-[#4F46E5]">+</span>
-          <span class="mt-1 text-xs font-semibold text-[#1E1B4B]">Project Baru</span>
+          <Plus class="h-5 w-5 text-studio-accent" />
+          <span class="mt-1 text-xs font-semibold text-studio-ink">Project Baru</span>
         </button>
       </div>
 
       <!-- MODE 3: LIST VIEW (Baris Kecil Rapi) -->
       <div
         v-else
-        class="overflow-hidden rounded-2xl border border-white/90 bg-white/80 shadow-xs backdrop-blur-md"
+        class="overflow-hidden rounded-2xl border border-studio-surface/90 bg-studio-surface/80 shadow-xs backdrop-blur-md"
       >
-        <div class="divide-y divide-[#F3F4F6]">
+        <div class="divide-y divide-studio-line">
           <div
             v-for="project in filteredProjects"
             :key="project.id"
-            class="group flex cursor-pointer items-center justify-between gap-4 px-4 py-3 transition hover:bg-indigo-50/40"
+            class="group flex cursor-pointer items-center justify-between gap-4 px-4 py-3 transition hover:bg-studio-accent/10/40"
             @click="openProject(project.id)"
           >
             <div class="flex min-w-0 items-center gap-3.5">
               <!-- Thumbnail Mini -->
               <div
-                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#EEF2FF] bg-[#F8FAFC]"
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-studio-line bg-studio-tint"
               >
                 <svg viewBox="0 0 100 120" class="h-7 w-6">
                   <rect
@@ -498,8 +438,8 @@ function handleLogout() {
                     y="8"
                     width="84"
                     height="104"
-                    fill="#FFFFFF"
-                    stroke="#1E1B4B"
+                    fill="var(--color-studio-surface)"
+                    stroke="var(--color-studio-ink)"
                     stroke-width="2"
                   />
                   <rect
@@ -516,41 +456,35 @@ function handleLogout() {
               </div>
 
               <div class="min-w-0">
-                <h2 class="truncate text-xs font-bold text-[#1E1B4B] group-hover:text-[#4F46E5]">
+                <h2
+                  class="truncate text-xs font-bold text-studio-ink group-hover:text-studio-accent"
+                >
                   {{ project.title }}
                 </h2>
-                <p class="truncate text-[11px] text-[#6B7280]">{{ project.tag }}</p>
+                <p class="truncate text-[11px] text-studio-muted">{{ project.tag }}</p>
               </div>
             </div>
 
             <!-- Metadata Tengah -->
-            <div class="hidden items-center gap-6 font-mono text-[11px] text-[#4B5563] md:flex">
+            <div class="hidden items-center gap-6 font-mono text-[11px] text-studio-ink/75 md:flex">
               <span>{{ project.width }}×{{ project.length }} m</span>
               <span>{{ project.rooms }} Ruang</span>
-              <span class="rounded bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-[#4F46E5]">
+              <span
+                class="rounded bg-studio-accent/10 px-2 py-0.5 text-[10px] font-medium text-studio-accent"
+              >
                 KDB {{ project.kdb }}%
               </span>
             </div>
 
             <!-- Kanan: Waktu + Aksi -->
             <div class="flex shrink-0 items-center gap-3">
-              <span class="text-[11px] text-[#9CA3AF]">{{ project.updatedAt }}</span>
+              <span class="text-[11px] text-studio-muted/70">{{ project.updatedAt }}</span>
               <button
                 type="button"
-                class="rounded-lg p-1.5 text-[#9CA3AF] transition hover:bg-red-50 hover:text-red-500"
+                class="rounded-lg p-1.5 text-studio-muted/70 transition hover:bg-red-50 hover:text-red-500"
                 @click="deleteProject(project.id, $event)"
               >
-                <svg
-                  class="h-3.5 w-3.5"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <path
-                    d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
-                  />
-                </svg>
+                <Trash2 class="h-3.5 w-3.5" />
               </button>
             </div>
           </div>

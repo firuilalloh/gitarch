@@ -1,0 +1,173 @@
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    min-width: 340px;
+    min-height: 100vh;
+    background: var(--color-studio-bg);
+    color: var(--color-studio-ink);
+    font-family: var(--font-sans);
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  button {
+    color: inherit;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--color-studio-accent);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .room-label-layer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .room-label {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    max-width: 150px;
+    padding: 5px 8px;
+    border: 1px solid var(--color-studio-line);
+    border-radius: 6px;
+    color: var(--color-studio-ink);
+    background: color-mix(in srgb, var(--color-studio-surface) 92%, transparent);
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--color-studio-ink) 12%, transparent);
+    text-align: center;
+    white-space: nowrap;
+    transform: translate(-50%, -50%);
+  }
+
+  .room-label strong {
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--color-studio-ink);
+    font: 700 11px var(--font-sans);
+    text-overflow: ellipsis;
+  }
+
+  .room-label span {
+    color: var(--color-studio-muted);
+    font: 10px var(--font-mono);
+  }
+
+  .room-label small {
+    color: color-mix(in srgb, var(--color-studio-muted) 80%, transparent);
+    font: 9px var(--font-mono);
+  }
+
+  .room-label.is-selected {
+    border-color: var(--color-studio-accent);
+    background: color-mix(in srgb, var(--color-studio-surface) 96%, transparent);
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--color-studio-accent) 25%, transparent),
+      0 3px 12px color-mix(in srgb, var(--color-studio-ink) 15%, transparent);
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+
+  .toast-message {
+    position: fixed;
+    z-index: 50;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    max-width: min(600px, calc(100vw - 30px));
+    padding: 11px 13px;
+    border: 1px solid color-mix(in srgb, var(--color-studio-accent) 25%, var(--color-studio-line));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--color-studio-surface) 92%, transparent);
+    color: var(--color-studio-ink);
+    font-size: 11px;
+    box-shadow: 0 12px 40px color-mix(in srgb, var(--color-studio-ink) 15%, transparent);
+    backdrop-filter: blur(16px);
+  }
+
+  .toast-message.error {
+    border-color: #fecaca;
+    color: #b91c1c;
+    background: #fef2f2;
+  }
+
+  .toast-indicator {
+    width: 7px;
+    height: 7px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: #10b981;
+  }
+
+  .toast-message.error .toast-indicator {
+    background: #ef4444;
+  }
+
+  .toast-message button {
+    display: grid;
+    place-items: center;
+    margin-left: 4px;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .toast-enter-active,
+  .toast-leave-active {
+    transition:
+      opacity 0.2s,
+      transform 0.2s;
+  }
+
+  .toast-enter-from,
+  .toast-leave-to {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+
+  @media (max-width: 640px) {
+    .room-label {
+      gap: 1px;
+      padding: 4px 6px;
+    }
+
+    .room-label strong {
+      font-size: 10px;
+    }
+
+    .room-label span {
+      font-size: 9px;
+    }
+
+    .room-label small {
+      font-size: 8px;
+    }
+  }
+}

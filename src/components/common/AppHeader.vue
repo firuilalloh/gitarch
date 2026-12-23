@@ -24,7 +24,7 @@ function goBack() {
       <button
         v-if="backTo"
         type="button"
-        class="group flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/70 bg-white/55 pl-2.5 pr-3 text-[11px] font-semibold text-[#4B5563] backdrop-blur-md transition hover:border-white hover:bg-white/80 hover:text-[#4F46E5]"
+        class="group flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-studio-surface/70 bg-studio-surface/55 pl-2.5 pr-3 text-[11px] font-semibold text-studio-ink/75 backdrop-blur-md transition hover:border-studio-surface hover:bg-studio-surface/80 hover:text-studio-accent"
         :title="`Kembali ke ${backLabel}`"
         :aria-label="`Kembali ke ${backLabel}`"
         @click="goBack"
@@ -37,21 +37,21 @@ function goBack() {
         <span>{{ backLabel }}</span>
       </button>
       <span
-        class="grid size-9 place-items-center rounded-lg bg-[#6D67E4] text-white shadow-[0_6px_14px_rgba(109,103,228,0.18)]"
+        class="grid size-9 place-items-center rounded-lg bg-studio-accent text-studio-surface shadow-md shadow-studio-accent/20"
       >
         <Box :size="19" :stroke-width="1.75" />
       </span>
-      <strong class="text-[16px] font-bold tracking-tight text-[#1E1B4B]">GitArch</strong>
+      <strong class="text-[16px] font-bold tracking-tight text-studio-ink">GitArch</strong>
       <span
         v-if="backTo"
-        class="ml-1 hidden h-6 items-center rounded-full border border-white/70 bg-white/45 px-2.5 text-[10px] font-medium text-[#6B7280] backdrop-blur-md sm:flex"
+        class="ml-1 hidden h-6 items-center rounded-full border border-studio-surface/70 bg-studio-surface/45 px-2.5 text-[10px] font-medium text-studio-muted backdrop-blur-md sm:flex"
       >
         Studio
       </span>
     </div>
     <button
       type="button"
-      class="grid size-8 place-items-center rounded-full border border-white/70 bg-white/55 text-[#6B7280] backdrop-blur-md transition hover:border-white hover:bg-white/80 hover:text-[#4F46E5]"
+      class="grid size-8 place-items-center rounded-full border border-studio-surface/70 bg-studio-surface/55 text-studio-muted backdrop-blur-md transition hover:border-studio-surface hover:bg-studio-surface/80 hover:text-studio-accent"
       title="Bantuan"
       aria-label="Bantuan"
     >

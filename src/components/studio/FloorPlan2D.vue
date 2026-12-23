@@ -28,8 +28,8 @@ const format = (n) => Number(n).toFixed(1).replace(/\.0$/, '')
   >
     <defs>
       <pattern id="plan-grid" width="0.5" height="0.5" patternUnits="userSpaceOnUse">
-        <path d="M .5 0 L 0 0 0 .5" fill="none" stroke="#d7dfd7" stroke-width="0.012" />
-        <circle cx="0" cy="0" r="0.018" fill="#bdc9be" />
+        <path class="plan-grid-line" d="M .5 0 L 0 0 0 .5" fill="none" stroke-width="0.012" />
+        <circle class="plan-grid-dot" cx="0" cy="0" r="0.018" />
       </pattern>
       <pattern
         id="garden-hatch"
@@ -39,11 +39,11 @@ const format = (n) => Number(n).toFixed(1).replace(/\.0$/, '')
         patternTransform="rotate(35)"
       >
         <line
+          class="garden-hatch-line"
           x1="0"
           y1="0"
           x2="0"
           y2="0.22"
-          stroke="#9ab98d"
           stroke-opacity=".2"
           stroke-width=".04"
         />
@@ -57,29 +57,14 @@ const format = (n) => Number(n).toFixed(1).replace(/\.0$/, '')
         orient="auto-start-reverse"
         markerUnits="userSpaceOnUse"
       >
-        <path d="M .15 .01 L .01 .08 L .15 .15" fill="none" stroke="#66786d" stroke-width=".018" />
+        <path class="dim-arrow" d="M .15 .01 L .01 .08 L .15 .15" fill="none" stroke-width=".018" />
       </marker>
     </defs>
     <rect x="-1.6" y="-1.65" :width="width + 3.2" :height="length + 3.1" fill="url(#plan-grid)" />
-    <text
-      x="0"
-      y="-1.05"
-      fill="#61746a"
-      font-size=".22"
-      font-family="DM Mono, monospace"
-      letter-spacing=".04"
-    >
+    <text class="plan-caption" x="0" y="-1.05" font-size=".22" letter-spacing=".04">
       N ↑ · DENAH KONSEPTUAL
     </text>
-    <rect
-      x="0"
-      y="0"
-      :width="width"
-      :height="length"
-      fill="#f4f6ef"
-      stroke="#617369"
-      stroke-width=".075"
-    />
+    <rect class="lot-outline" x="0" y="0" :width="width" :height="length" stroke-width=".075" />
     <g
       v-for="room in rooms"
       :key="room.id"
@@ -88,13 +73,13 @@ const format = (n) => Number(n).toFixed(1).replace(/\.0$/, '')
       @click="emit('select', room.id)"
     >
       <rect
+        class="room-cell"
         :x="room.x"
         :y="room.z"
         :width="room.w"
         :height="room.l"
-        :fill="colors[room.tipe] || '#547365'"
+        :fill="colors[room.tipe] || 'var(--color-studio-muted)'"
         :fill-opacity="room.tipe === 'garden' || room.tipe === 'outdoor' ? 0.48 : 0.78"
-        stroke="#f8faf5"
         stroke-width=".075"
       />
       <rect
@@ -142,7 +127,7 @@ const format = (n) => Number(n).toFixed(1).replace(/\.0$/, '')
       />
       <line x1="0" y1="-0.18" x2="0" y2="-0.56" />
       <line :x1="width" y1="-0.18" :x2="width" y2="-0.56" />
-      <rect :x="width / 2 - 0.42" y="-0.57" width=".84" height=".3" rx=".05" fill="#edf2eb" />
+      <rect class="dimension-bg" :x="width / 2 - 0.42" y="-0.57" width=".84" height=".3" rx=".05" />
       <text :x="width / 2" y="-0.37" text-anchor="middle">{{ format(width) }} m</text>
       <line
         :x1="width + 0.42"
@@ -163,7 +148,7 @@ const format = (n) => Number(n).toFixed(1).replace(/\.0$/, '')
         {{ format(length) }} m
       </text>
     </g>
-    <text x="0" :y="length + 0.62" fill="#61746a" font-size=".2" font-family="DM Mono, monospace">
+    <text class="plan-caption" x="0" :y="length + 0.62" font-size=".2">
       SKALA 1:100 · UKURAN DALAM METER
     </text>
   </svg>
@@ -175,6 +160,32 @@ const format = (n) => Number(n).toFixed(1).replace(/\.0$/, '')
   height: 100%;
   overflow: visible;
 }
+.plan-grid-line {
+  stroke: var(--color-studio-line);
+}
+.plan-grid-dot {
+  fill: color-mix(in srgb, var(--color-studio-muted) 35%, transparent);
+}
+.garden-hatch-line {
+  stroke: #10b981;
+}
+.dim-arrow {
+  stroke: var(--color-studio-muted);
+}
+.plan-caption {
+  fill: var(--color-studio-muted);
+  font-family: var(--font-mono);
+}
+.lot-outline {
+  fill: var(--color-studio-surface);
+  stroke: var(--color-studio-ink);
+}
+.room-cell {
+  stroke: var(--color-studio-surface);
+}
+.dimension-bg {
+  fill: var(--color-studio-surface);
+}
 .room-shape {
   cursor: pointer;
   transition: filter 0.16s ease;
@@ -183,29 +194,29 @@ const format = (n) => Number(n).toFixed(1).replace(/\.0$/, '')
   filter: brightness(1.05);
 }
 .room-shape.selected rect:first-child {
-  stroke: #2f8062;
+  stroke: var(--color-studio-accent);
   stroke-width: 0.095;
   filter: saturate(1.12);
 }
 .room-name {
-  fill: #20342a;
-  font-family: 'Inter', sans-serif;
+  fill: var(--color-studio-ink);
+  font-family: var(--font-sans);
   font-weight: 700;
   pointer-events: none;
 }
 .room-area {
-  fill: #40564a;
-  font-family: 'DM Mono', monospace;
+  fill: var(--color-studio-muted);
+  font-family: var(--font-mono);
   pointer-events: none;
 }
 .dimension line {
-  stroke: #73847a;
+  stroke: var(--color-studio-muted);
   stroke-width: 0.018;
   fill: none;
 }
 .dimension text {
-  fill: #45594d;
-  font-family: 'DM Mono', monospace;
+  fill: var(--color-studio-muted);
+  font-family: var(--font-mono);
   font-size: 0.2px;
 }
 </style>

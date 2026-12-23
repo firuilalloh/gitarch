@@ -23,6 +23,14 @@ let resizeObserver
 let model
 let animationFrame
 
+function readStudioColor(name, fallback) {
+  if (typeof window === 'undefined') return fallback
+  const value = getComputedStyle(document.documentElement)
+    .getPropertyValue(`--color-studio-${name}`)
+    .trim()
+  return value || fallback
+}
+
 function clearModel() {
   if (!model) return
   scene.remove(model.group)
@@ -94,9 +102,15 @@ function animate() {
 }
 
 onMounted(() => {
+  const studioTint = readStudioColor('tint', '#f6f7fc')
+  const studioSurface = readStudioColor('surface', '#ffffff')
+  const studioLine = readStudioColor('line', '#e4e6f0')
+  const studioInk = readStudioColor('ink', '#1e1b4b')
+  const studioAccent = readStudioColor('accent', '#6d67e4')
+
   scene = new THREE.Scene()
-  scene.background = new THREE.Color('#edf1ec')
-  scene.fog = new THREE.Fog('#edf1ec', 30, 75)
+  scene.background = new THREE.Color(studioTint)
+  scene.fog = new THREE.Fog(studioTint, 30, 75)
   camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200)
   renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
@@ -116,17 +130,21 @@ onMounted(() => {
   controls.maxPolarAngle = Math.PI * 0.48
   controls.target.set(3, 1, 5)
 
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x9ba99c, 2.6))
-  const keyLight = new THREE.DirectionalLight(0xfff3dc, 2.8)
+  scene.add(
+    new THREE.HemisphereLight(new THREE.Color(studioSurface), new THREE.Color(studioLine), 2.6),
+  )
+  const keyLight = new THREE.DirectionalLight(new THREE.Color(studioSurface), 2.8)
   keyLight.position.set(-6, 13, -8)
   keyLight.castShadow = true
   scene.add(keyLight)
 
-  const fillLight = new THREE.DirectionalLight(0x81bda7, 1.1)
+  const fillLightColor = new THREE.Color(studioAccent).lerp(new THREE.Color(studioSurface), 0.6)
+  const fillLight = new THREE.DirectionalLight(fillLightColor, 1.1)
   fillLight.position.set(8, 6, 12)
   scene.add(fillLight)
 
-  const grid = new THREE.GridHelper(80, 80, 0xb5c2b7, 0xd9e1d9)
+  const gridCenter = new THREE.Color(studioLine).lerp(new THREE.Color(studioInk), 0.2)
+  const grid = new THREE.GridHelper(80, 80, gridCenter, new THREE.Color(studioLine))
   grid.position.y = -0.16
   scene.add(grid)
 
@@ -187,10 +205,8 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #586d5e;
-  font:
-    11px 'DM Mono',
-    monospace;
+  color: var(--color-studio-muted);
+  font: 11px var(--font-mono);
   letter-spacing: 0.03em;
   pointer-events: none;
 }
@@ -198,10 +214,10 @@ onBeforeUnmount(() => {
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: #5ba891;
+  background: var(--color-studio-accent);
 }
 .hint-orbit {
   font-size: 17px;
-  color: #528469;
+  color: var(--color-studio-accent);
 }
 </style>
