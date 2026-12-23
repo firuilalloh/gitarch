@@ -50,28 +50,28 @@ function updateField(field, event) {
     class="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-white/60 bg-white/75 p-4 backdrop-blur-xl shadow-[0_8px_32px_0_rgba(99,102,241,0.06)]"
   >
     <header class="shrink-0 border-b border-[#EEF0F5] pb-3">
-      <p class="mb-1 text-[10px] font-semibold tracking-[0.12em] text-[#6D67E4]">
+      <p class="mb-1 text-[10px] font-semibold tracking-[0.12em] text-studio-accent">
         CHAT DENGAN ARCHI AI
       </p>
-      <p class="mt-1 text-[11px] leading-4 text-[#6B7280]">Ceritakan rumah yang kamu impikan.</p>
+      <p class="mt-1 text-[11px] leading-4 text-studio-muted">Ceritakan rumah yang kamu impikan.</p>
     </header>
 
     <div
       class="chat-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       <div class="flex items-start gap-2">
-        <span class="grid size-7 shrink-0 place-items-center rounded-lg bg-[#EDEBFB] text-[#6D67E4]"
+        <span class="grid size-7 shrink-0 place-items-center rounded-lg bg-[#EDEBFB] text-studio-accent"
           ><Sparkles :size="14" :stroke-width="1.75"
         /></span>
         <div class="rounded-xl rounded-tl-sm border border-[#E4E6F0] bg-white/90 px-3 py-2.5">
-          <p class="text-[11px] leading-4 text-[#4B5563]">
+          <p class="text-[11px] leading-4 text-studio-muted">
             Hai! Saya bantu buat denah. Pilih contoh cepat atau isi detail kavlingmu.
           </p>
           <div class="mt-2 flex flex-wrap gap-1.5">
             <button
               v-for="preset in presets"
               :key="preset.id"
-              class="rounded-full border border-[#E4E6F0] bg-[#F6F7FC] px-2 py-1 text-[9px] font-semibold text-[#5D55C8] transition hover:border-[#C9C4F5] hover:bg-[#EDEBFB]"
+              class="rounded-full border border-studio-line bg-[#F6F7FC] px-2 py-1 text-[9px] font-semibold text-studio-accent transition hover:border-[#C9C4F5] hover:bg-[#EDEBFB]"
               @click="selectPreset(preset)"
             >
               {{
@@ -93,7 +93,7 @@ function updateField(field, event) {
           class="mb-2.5 flex items-center gap-2 text-[10px] font-semibold tracking-[0.06em] text-[#4B5563]"
         >
           <span
-            class="grid size-5 place-items-center rounded-full bg-[#EDEBFB] text-[9px] text-[#6D67E4]"
+            class="grid size-5 place-items-center rounded-full bg-[#EDEBFB] text-[9px] text-studio-accent"
             >01</span
           >
           UKURAN KAVLING
@@ -136,10 +136,10 @@ function updateField(field, event) {
           </label>
         </div>
         <div
-          class="mt-2 flex items-center rounded-lg bg-[#F6F7FC] px-2.5 py-1.5 text-[9px] text-[#6B7280]"
+          class="mt-2 flex items-center rounded-lg bg-[#F6F7FC] px-2.5 py-1.5 text-[9px] text-studio-muted"
         >
-          <Map :size="12" :stroke-width="1.75" class="mr-1.5 text-[#6D67E4]" /> Luas lahan
-          <strong class="ml-auto text-[11px] tabular-nums text-[#1E1B4B]"
+          <Map :size="12" :stroke-width="1.75" class="mr-1.5 text-studio-accent" /> Luas lahan
+          <strong class="ml-auto text-[11px] tabular-nums text-studio-ink"
             >{{ (Number(input.lebar) * Number(input.panjang) || 0).toFixed(0) }} m²</strong
           >
         </div>
@@ -152,7 +152,7 @@ function updateField(field, event) {
           class="mb-2.5 flex items-center gap-2 text-[10px] font-semibold tracking-[0.06em] text-[#4B5563]"
         >
           <span
-            class="grid size-5 place-items-center rounded-full bg-[#EDEBFB] text-[9px] text-[#6D67E4]"
+            class="grid size-5 place-items-center rounded-full bg-[#EDEBFB] text-[9px] text-studio-accent"
             >02</span
           >
           KEBUTUHAN RUANG
@@ -160,9 +160,9 @@ function updateField(field, event) {
         <label class="mb-2 block">
           <span class="mb-1 block text-[9px] text-[#9CA3AF]">Kamar tidur</span>
           <div class="flex h-9 items-center rounded-lg border border-[#E4E6F0] bg-[#F6F7FC] px-2.5">
-            <BedDouble :size="13" :stroke-width="1.75" class="mr-2 text-[#6D67E4]" />
+            <BedDouble :size="13" :stroke-width="1.75" class="mr-2 text-studio-accent" />
             <select
-              class="min-w-0 flex-1 appearance-none bg-transparent text-[11px] font-medium text-[#374151] outline-none"
+              class="min-w-0 flex-1 appearance-none bg-transparent text-[11px] font-medium text-studio-ink outline-none"
               :value="input.kamarTidur"
               @change="updateField('kamarTidur', $event)"
             >
@@ -174,9 +174,9 @@ function updateField(field, event) {
         <label class="block">
           <span class="mb-1 block text-[9px] text-[#9CA3AF]">Kamar mandi</span>
           <div class="flex h-9 items-center rounded-lg border border-[#E4E6F0] bg-[#F6F7FC] px-2.5">
-            <Bath :size="13" :stroke-width="1.75" class="mr-2 text-[#6D67E4]" />
+            <Bath :size="13" :stroke-width="1.75" class="mr-2 text-studio-accent" />
             <select
-              class="min-w-0 flex-1 appearance-none bg-transparent text-[11px] font-medium text-[#374151] outline-none"
+              class="min-w-0 flex-1 appearance-none bg-transparent text-[11px] font-medium text-studio-ink outline-none"
               :value="input.kamarMandi"
               @change="updateField('kamarMandi', $event)"
             >
