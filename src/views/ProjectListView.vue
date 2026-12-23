@@ -100,7 +100,7 @@ function handleLogout() {
       <div class="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
         <div class="flex items-center gap-2.5">
           <div
-            class="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1E1B4B] text-white shadow-xs"
+            class="flex h-8 w-8 items-center justify-center rounded-lg bg-studio-ink text-white shadow-xs"
           >
             <svg
               class="h-4 w-4"
