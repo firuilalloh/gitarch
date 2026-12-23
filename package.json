@@ -1,0 +1,27 @@
+{
+  "name": "ruang-arsitek-ai",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "format": "prettier --write \"src/**/*.{vue,js,css}\" \"*.js\"",
+    "format:check": "prettier --check \"src/**/*.{vue,js,css}\" \"*.js\""
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "latest",
+    "@vitejs/plugin-vue": "latest",
+    "lucide-vue-next": "^0.468.0",
+    "three": "^0.171.0",
+    "vite": "^6.0.0",
+    "vue": "^3.5.13",
+    "vue-router": "^5.7.6"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3",
+    "tailwindcss": "^4.3.5"
+  }
+}

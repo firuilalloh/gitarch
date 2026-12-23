@@ -1,0 +1,113 @@
+@layer components {
+  /* Readable type scale shared by the dense studio UI */
+  body {
+    font-size: 15px;
+  }
+  .sidebar-heading h1 {
+    font-size: 18px;
+  }
+  .sidebar-intro {
+    font-size: 12px;
+  }
+  .eyebrow,
+  .breadcrumbs,
+  .section-label,
+  .field-wrap > span,
+  .select-field > span,
+  .preset-heading,
+  .room-index,
+  .room-measure span,
+  .concept-badge,
+  .ratio-label {
+    font-size: 10px;
+  }
+  .input-with-unit input {
+    font-size: 15px;
+  }
+  .select-control select,
+  .preference-section textarea {
+    font-size: 13px;
+  }
+  .lot-area,
+  .textarea-foot,
+  .api-note,
+  .offline-tag,
+  .preset-copy small,
+  .sidebar-foot,
+  .draft-chip,
+  .metric-label,
+  .metric-foot,
+  .canvas-status,
+  .legend,
+  .scale-label {
+    font-size: 9px;
+  }
+  .preset-copy strong {
+    font-size: 12px;
+  }
+  .generate-button,
+  .tool-toggle {
+    font-size: 13px;
+  }
+  .title-line h2 {
+    font-size: 21px;
+  }
+  .metric-card strong {
+    font-size: 21px;
+  }
+  .metric-card strong small {
+    font-size: 11px;
+  }
+  .secondary-button,
+  .share-button {
+    font-size: 11px;
+  }
+  .room-index {
+    font-size: 10px;
+  }
+  .detail-heading h3 {
+    font-size: 17px;
+  }
+  .selected-name strong {
+    font-size: 14px;
+  }
+  .selected-name small {
+    font-size: 9px;
+  }
+  .room-measure strong {
+    font-size: 12px;
+  }
+  .room-measure strong small {
+    font-size: 10px;
+  }
+  .room-selector button {
+    min-height: 34px;
+    font-size: 11px;
+  }
+  .disclaimer {
+    font-size: 9px;
+  }
+  .toast-message {
+    font-size: 13px;
+  }
+
+  @media (max-width: 640px) {
+    .sidebar-heading h1 {
+      font-size: 19px;
+    }
+    .metric-label,
+    .metric-foot {
+      font-size: 8px;
+    }
+    .title-line h2 {
+      font-size: 16px;
+    }
+    .secondary-button,
+    .share-button {
+      font-size: 10px;
+    }
+    .disclaimer {
+      font-size: 8px;
+    }
+  }
+}

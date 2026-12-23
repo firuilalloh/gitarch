@@ -1,0 +1,401 @@
+@layer components {
+  /* Three-column, fixed-height studio for desktop screens */
+  @media (min-width: 1201px) {
+    html,
+    body,
+    #app {
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .app-shell {
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .workspace {
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .sidebar {
+      height: 100%;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+      min-height: 0;
+      overflow: hidden;
+      padding: 18px 17px 12px;
+    }
+
+    .sidebar-intro {
+      margin: 8px 0 12px;
+      line-height: 1.5;
+    }
+
+    .form-section {
+      padding-bottom: 10px;
+      margin-bottom: 10px;
+    }
+
+    .section-label {
+      margin-bottom: 9px;
+    }
+
+    .input-with-unit {
+      height: 36px;
+    }
+
+    .lot-area {
+      margin-top: 7px;
+    }
+
+    .room-needs {
+      padding-bottom: 8px;
+    }
+
+    .select-field {
+      margin-bottom: 7px;
+    }
+
+    .select-control {
+      height: 35px;
+    }
+
+    .preference-section textarea {
+      min-height: 54px;
+      max-height: 62px;
+      resize: none;
+      padding: 8px 10px;
+    }
+
+    .textarea-foot {
+      margin-top: 5px;
+    }
+
+    .generate-button {
+      height: 40px;
+    }
+
+    .api-note {
+      margin: 7px 0 10px;
+    }
+
+    .preset-area {
+      padding-top: 9px;
+    }
+
+    .preset-heading {
+      margin-bottom: 5px;
+    }
+
+    .preset-button {
+      padding: 5px 7px;
+    }
+
+    .preset-icon {
+      width: 27px;
+      height: 27px;
+    }
+
+    .sidebar-foot {
+      padding-top: 8px;
+    }
+
+    .main-panel {
+      grid-column: 2;
+      height: 100%;
+      min-height: 0;
+      max-height: 100%;
+      overflow: hidden;
+      padding: 16px 18px 10px;
+    }
+
+    .project-bar {
+      flex: 0 0 auto;
+      margin-bottom: 12px;
+    }
+
+    .metrics-row {
+      flex: 0 0 auto;
+      margin-bottom: 12px;
+    }
+
+    .metric-card {
+      min-height: 68px;
+      padding: 9px 10px;
+    }
+
+    .metric-icon {
+      width: 30px;
+      height: 30px;
+    }
+
+    .preview-card {
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+
+    .preview-toolbar {
+      flex: 0 0 52px;
+    }
+
+    .preview-stage {
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+
+    .preview-stage > .plan-svg {
+      padding: 15px;
+    }
+
+    .canvas-footer {
+      flex: 0 0 36px;
+    }
+
+    .disclaimer {
+      flex: 0 0 auto;
+      min-height: 30px;
+      margin-top: 6px;
+    }
+
+    .inspector-panel {
+      height: 100%;
+      overflow: hidden;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+      grid-column: 3;
+      height: 100%;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 18px 16px;
+      border-left: 1px solid #d5ded5;
+      scrollbar-width: thin;
+      scrollbar-color: #bfcec0 transparent;
+    }
+
+    .room-selector {
+      max-height: min(32vh, 290px);
+    }
+
+    .inspector-analysis {
+      padding: 14px;
+    }
+  }
+
+  @media (min-width: 1201px) and (max-height: 700px) {
+    .sidebar {
+      padding-top: 10px;
+      padding-bottom: 6px;
+    }
+
+    .sidebar-intro {
+      margin: 5px 0 8px;
+    }
+
+    .form-section {
+      padding-bottom: 7px;
+      margin-bottom: 7px;
+    }
+
+    .preference-section textarea {
+      min-height: 44px;
+      max-height: 48px;
+    }
+
+    .preset-button {
+      padding-top: 3px;
+      padding-bottom: 3px;
+    }
+
+    .sidebar-foot {
+      display: none;
+    }
+
+    .main-panel {
+      padding-top: 9px;
+      padding-bottom: 6px;
+    }
+
+    .project-bar,
+    .metrics-row {
+      margin-bottom: 7px;
+    }
+
+    .metric-card {
+      min-height: 56px;
+    }
+
+    .disclaimer {
+      min-height: 22px;
+      margin-top: 3px;
+    }
+
+    .inspector-panel {
+      gap: 10px;
+      padding-top: 10px;
+      padding-bottom: 10px;
+    }
+
+    .room-selector {
+      max-height: 180px;
+    }
+
+    .inspector-status-list {
+      gap: 9px;
+      padding: 10px 0;
+    }
+  }
+
+  /* Tablet layout: config stays left; inspector moves below the preview */
+  @media (max-width: 1200px) {
+    html,
+    body,
+    #app {
+      height: auto;
+      min-height: 100%;
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+
+    .app-shell {
+      height: auto;
+      min-height: 100vh;
+      overflow: visible;
+    }
+
+    .workspace {
+      min-height: 100vh;
+      overflow: visible;
+    }
+
+    .sidebar {
+      grid-column: 1;
+      grid-row: 1 / span 2;
+      min-height: 100vh;
+      height: auto;
+      overflow: visible;
+      padding: 20px 17px;
+    }
+
+    .main-panel {
+      grid-column: 2;
+      height: auto;
+      max-height: none;
+      overflow: visible;
+      padding: 18px;
+    }
+
+    .preview-card {
+      min-height: 650px;
+    }
+
+    .preview-stage {
+      min-height: 0;
+    }
+
+    .inspector-panel {
+      grid-column: 2;
+      grid-row: auto;
+      min-height: 0;
+      padding: 16px 18px 20px;
+      border-top: 1px solid #d5ded5;
+    }
+  }
+
+  @media (max-width: 900px) {
+    .sidebar {
+      grid-column: 1;
+      grid-row: auto;
+      min-height: 0;
+      border-right: 0;
+      border-bottom: 1px solid #d5ded5;
+      padding: 18px 20px;
+    }
+
+    .main-panel,
+    .inspector-panel {
+      grid-column: 1;
+    }
+
+    .main-panel {
+      padding: 18px 20px;
+    }
+
+    .inspector-panel {
+      border-top: 1px solid #d5ded5;
+    }
+
+    .preview-card {
+      min-height: 620px;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .sidebar {
+      padding: 16px 14px;
+    }
+
+    .room-needs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      column-gap: 12px;
+    }
+
+    .room-needs .section-label {
+      grid-column: 1 / -1;
+    }
+
+    .preset-area {
+      display: grid;
+      grid-template-columns: 1fr;
+    }
+
+    .preset-heading {
+      grid-column: auto;
+    }
+
+    .main-panel {
+      padding: 14px 12px;
+    }
+
+    .project-bar {
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .title-line {
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .project-actions {
+      gap: 5px;
+    }
+
+    .secondary-button,
+    .share-button {
+      min-height: 34px;
+      padding: 0 8px;
+    }
+
+    .preview-card {
+      min-height: 560px;
+    }
+
+    .inspector-panel {
+      padding: 14px 12px 18px;
+    }
+
+    .disclaimer {
+      align-items: flex-start;
+      gap: 8px;
+    }
+  }
+}

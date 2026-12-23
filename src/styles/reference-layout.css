@@ -1,0 +1,340 @@
+@layer components {
+  .app-shell {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sidebar::-webkit-scrollbar,
+  .inspector-panel::-webkit-scrollbar,
+  .room-selector::-webkit-scrollbar {
+    display: none;
+  }
+
+  .app-header {
+    height: 54px;
+    flex: 0 0 54px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    border-bottom: 1px solid #dde3ea;
+    background: rgba(255, 255, 255, 0.96);
+  }
+
+  .app-brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: #1d2330;
+  }
+
+  .app-brand strong {
+    font:
+      800 16px 'Inter',
+      sans-serif;
+    letter-spacing: -0.02em;
+  }
+
+  .brand-icon {
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    color: #fff;
+    background: linear-gradient(145deg, #6152ef, #7d69f4);
+    box-shadow: 0 7px 16px rgba(99, 82, 226, 0.22);
+  }
+
+  .header-help {
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #e2e6ec;
+    border-radius: 50%;
+    color: #6f7888;
+    background: #fff;
+  }
+
+  .workspace {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .sidebar,
+  .inspector-panel,
+  .main-panel {
+    background: #fbfcff;
+  }
+
+  .sidebar {
+    border-right: 1px solid #e1e5ec;
+  }
+
+  .sidebar-heading h1 {
+    font-size: 17px;
+  }
+
+  .sidebar-intro {
+    max-width: 205px;
+  }
+
+  .section-label,
+  .eyebrow,
+  .metric-label,
+  .preset-heading,
+  .room-index,
+  .canvas-status,
+  .legend,
+  .scale-label {
+    letter-spacing: 0.055em;
+  }
+
+  .step-number {
+    border: 0;
+    border-radius: 999px;
+    color: #7467df;
+    background: #eeeafd;
+  }
+
+  .input-with-unit,
+  .select-control,
+  .preference-section textarea {
+    border-color: #e1e5ec;
+    background: #fff;
+  }
+
+  .generate-button {
+    border: 0;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #6d58ec, #6551e8);
+    box-shadow: 0 9px 20px rgba(99, 82, 226, 0.18);
+  }
+
+  .generate-button:hover:not(:disabled) {
+    background: linear-gradient(135deg, #6250dc, #5947d6);
+  }
+
+  .preset-button {
+    border: 1px solid transparent;
+  }
+
+  .preset-button:hover {
+    border-color: #e5e2fb;
+    background: #f7f5ff;
+  }
+
+  .main-panel {
+    background:
+      radial-gradient(circle at 50% 20%, rgba(245, 247, 255, 0.8), transparent 36%), #fbfcff;
+  }
+
+  .project-bar {
+    border-bottom: 0;
+  }
+
+  .breadcrumbs {
+    color: #8b92a1;
+  }
+
+  .draft-chip {
+    border: 0;
+    border-radius: 999px;
+    background: #fff7e8;
+    color: #9a7040;
+  }
+
+  .secondary-button,
+  .share-button {
+    min-height: 36px;
+    border-radius: 8px;
+  }
+
+  .secondary-button {
+    border-color: #e1e5ec;
+  }
+
+  .share-button {
+    border: 0;
+    background: linear-gradient(135deg, #6d58ec, #6551e8);
+  }
+
+  .metric-card {
+    min-height: 67px;
+    border-color: #e4e7ee;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 5px 14px rgba(47, 55, 78, 0.055);
+  }
+
+  .metric-icon {
+    border-radius: 8px;
+  }
+
+  .metric-icon.cyan {
+    color: #6971e8;
+    background: #eff1ff;
+  }
+
+  .metric-icon.mint {
+    color: #7a68dd;
+    background: #f2efff;
+  }
+
+  .metric-icon.amber {
+    color: #48a57d;
+    background: #ebf7f1;
+  }
+
+  .metric-icon.violet {
+    color: #667bd7;
+    background: #eef2ff;
+  }
+
+  .preview-card {
+    border-color: #e4e7ee;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 8px 22px rgba(47, 55, 78, 0.055);
+  }
+
+  .preview-toolbar {
+    border-bottom: 1px solid #e8ebf1;
+    background: #fff;
+  }
+
+  .preview-tabs {
+    gap: 4px;
+  }
+
+  .view-tab {
+    height: 34px;
+    margin: 7px 0;
+    border: 0;
+    border-radius: 7px;
+    color: #7a8291;
+  }
+
+  .view-tab.active {
+    border-bottom: 0;
+    color: #6551dd;
+    background: #f1effd;
+  }
+
+  .preview-stage {
+    background:
+      linear-gradient(rgba(119, 137, 176, 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(119, 137, 176, 0.035) 1px, transparent 1px),
+      linear-gradient(135deg, #fff 0%, #fbfcff 52%, #f6f7ff 100%);
+    background-size:
+      24px 24px,
+      24px 24px,
+      auto;
+  }
+
+  .canvas-status {
+    top: 12px;
+    left: 12px;
+    border: 1px solid #e6e8ef;
+    border-radius: 7px;
+    color: #737b8a;
+    background: rgba(255, 255, 255, 0.92);
+  }
+
+  .canvas-footer {
+    border-top: 1px solid #e8ebf1;
+    background: #fff;
+  }
+
+  .inspector-panel {
+    border-left: 1px solid #e1e5ec;
+    background: #fbfcff;
+  }
+
+  .detail-card,
+  .inspector-analysis {
+    border-color: #e4e7ee;
+    border-radius: 10px;
+    background: #fff;
+  }
+
+  .detail-heading h3 {
+    color: #242936;
+  }
+
+  .selected-room {
+    border-color: #eceef3;
+    border-radius: 8px;
+    background: #fafaff;
+  }
+
+  .room-selector button {
+    border-radius: 7px;
+  }
+
+  .room-selector button.chosen,
+  .room-selector button:hover {
+    color: #5d50c8;
+    border-color: #dedafb;
+    background: #f3f1ff;
+  }
+
+  .inspector-status-icon {
+    border: 0;
+    border-radius: 8px;
+    color: #5c78d8;
+    background: #eff3ff;
+  }
+
+  .status-pip.good {
+    background: #6c62dc;
+    box-shadow: 0 0 0 3px #6c62dc20;
+  }
+
+  .ratio-track {
+    background: #eef0f6;
+  }
+
+  .ratio-track i {
+    background: linear-gradient(90deg, #7868ed, #9a90ef);
+  }
+
+  .ratio-track.garden i {
+    background: linear-gradient(90deg, #74bda0, #9acbb7);
+  }
+
+  .disclaimer {
+    color: #777f8d;
+  }
+
+  @media (min-width: 1201px) {
+    .workspace {
+      grid-template-columns: 250px minmax(0, 1fr) 290px;
+    }
+
+    .sidebar {
+      padding: 18px 16px 12px;
+    }
+
+    .main-panel {
+      padding: 16px 18px 8px;
+    }
+
+    .inspector-panel {
+      padding: 18px 16px;
+    }
+  }
+
+  @media (min-width: 1500px) {
+    .workspace {
+      grid-template-columns: 270px minmax(0, 1fr) 320px;
+    }
+
+    .sidebar,
+    .inspector-panel {
+      padding-left: 18px;
+      padding-right: 18px;
+    }
+  }
+}

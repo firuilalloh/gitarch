@@ -1,0 +1,16 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter', sans-serif;
+  --font-display: 'Inter', sans-serif;
+  --font-mono: 'DM Mono', monospace;
+
+  --color-studio-bg: #f3f4f9;
+  --color-studio-surface: #ffffff;
+  --color-studio-ink: #1e1b4b;
+  --color-studio-muted: #6b7280;
+  --color-studio-line: #e4e6f0;
+  --color-studio-tint: #f6f7fc;
+  --color-studio-accent: #6d67e4;
+  --color-studio-accent-hover: #5b55d6;
+}
