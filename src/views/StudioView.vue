@@ -99,7 +99,7 @@ onMounted(() => {
           class="flex shrink-0 items-center justify-between px-1 text-[10px] text-studio-muted/70"
         >
           <span>Denah konseptual untuk eksplorasi tata ruang, bukan gambar kerja konstruksi.</span>
-          <span class="font-semibold tracking-wide">RUANG STUDIO © 2025</span>
+          <span class="font-semibold tracking-wide">GITARCH © 2025</span>
         </footer>
       </section>
 
