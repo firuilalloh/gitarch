@@ -4,6 +4,7 @@ import { useAuth } from '../composables/useAuth.js'
 import LoginView from '../views/LoginView.vue'
 import ProjectListView from '../views/ProjectListView.vue'
 import StudioView from '../views/StudioView.vue'
+import NotFoundView from '../views/NotfoundView.vue'
 
 const routes = [
   {
@@ -32,7 +33,8 @@ const routes = [
   // Tangkap semua URL ngawur -> arahkan ke /projects
   {
     path: '/:pathMatch(.*)*',
-    redirect: '/projects',
+    name: 'not-found',
+    component: NotFoundView,
   },
 ]
 

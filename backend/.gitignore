@@ -1,0 +1,33 @@
+# Environment variables (WAJIB, biar key Supabase nggak bocor!)
+.env
+.env.*
+!.env.example
+
+# Virtual Environment
+venv/
+.venv/
+env/
+
+# Python cache & compiled files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Testing & coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Database lokal (kalau nanti iseng tes pakai SQLite)
+*.db
+*.sqlite3
+
+# Logs
+*.log
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
