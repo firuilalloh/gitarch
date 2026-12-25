@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query
 
 from app.core.config import get_settings
 from app.core.supabase import create_anon_client
+from app.core.utils import sanitize_filter_text
 from app.data.regional_prices import REGIONAL_AVERAGES, REGIONS_BY_CODE, get_region_items, resolve_region_code
 
 router = APIRouter(prefix="/api/v1/hspk", tags=["HSPK & Regional Prices"])
@@ -122,10 +123,12 @@ def list_land_price_references(
             q = client.table("land_price_references").select(
                 "id,area_name,province,island,scope_type,min_price_m2,max_price_m2,average_price_m2,estimate_100m2,data_type,data_period,source_name,notes,reference_year"
             )
-            if province:
-                q = q.ilike("province", f"%{province.strip()}%")
-            if island:
-                q = q.ilike("island", f"%{island.strip()}%")
+            clean_province = sanitize_filter_text(province)
+            clean_island = sanitize_filter_text(island)
+            if clean_province:
+                q = q.ilike("province", f"%{clean_province}%")
+            if clean_island:
+                q = q.ilike("island", f"%{clean_island}%")
             res = q.order("province").order("area_name").execute()
             if res.data:
                 rows = list(res.data)

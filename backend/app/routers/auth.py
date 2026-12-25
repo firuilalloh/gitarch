@@ -207,7 +207,13 @@ def _build_auth_router(prefix: str) -> APIRouter:
             )
 
     @router.get("/google")
-    def google_login_redirect(redirect_to: str | None = None) -> RedirectResponse:
+    def google_login_redirect(request: Request, redirect_to: str | None = None) -> RedirectResponse:
+        rate_limiter.check(
+            f"auth:oauth:{client_ip_from_request(request)}",
+            limit=20,
+            window_seconds=300,
+            message="Terlalu banyak permintaan autentikasi Google.",
+        )
         settings = get_settings()
         target = redirect_to or f"{settings.frontend_url}/login"
         safe_redirect = validate_redirect_url(target, settings.allowed_origins)
@@ -227,7 +233,13 @@ def _build_auth_router(prefix: str) -> APIRouter:
             )
 
     @router.post("/google/url")
-    def google_login_url(payload: GoogleUrlRequest) -> dict[str, object]:
+    def google_login_url(payload: GoogleUrlRequest, request: Request) -> dict[str, object]:
+        rate_limiter.check(
+            f"auth:oauth:{client_ip_from_request(request)}",
+            limit=20,
+            window_seconds=300,
+            message="Terlalu banyak permintaan tautan Google.",
+        )
         settings = get_settings()
         target = payload.redirect_to or f"{settings.frontend_url}/login"
         safe_redirect = validate_redirect_url(target, settings.allowed_origins)
@@ -253,7 +265,13 @@ def _build_auth_router(prefix: str) -> APIRouter:
 
     @router.post("/google/callback")
     @router.post("/google/exchange")
-    def google_callback(payload: GoogleCallbackRequest) -> dict[str, object]:
+    def google_callback(payload: GoogleCallbackRequest, request: Request) -> dict[str, object]:
+        rate_limiter.check(
+            f"auth:oauth_cb:{client_ip_from_request(request)}",
+            limit=15,
+            window_seconds=300,
+            message="Terlalu banyak percobaan verifikasi OAuth Google.",
+        )
         settings = get_settings()
         try:
             res = _exchange_pkce_code(settings, payload.code, payload.code_verifier)
@@ -369,7 +387,13 @@ def _build_auth_router(prefix: str) -> APIRouter:
             )
 
     @router.post("/refresh")
-    def refresh_session(payload: RefreshTokenRequest) -> dict[str, object]:
+    def refresh_session(payload: RefreshTokenRequest, request: Request) -> dict[str, object]:
+        rate_limiter.check(
+            f"auth:refresh:{client_ip_from_request(request)}",
+            limit=30,
+            window_seconds=300,
+            message="Terlalu banyak permintaan pembaruan sesi.",
+        )
         settings = get_settings()
         try:
             client = create_anon_client(settings)

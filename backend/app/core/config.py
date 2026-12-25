@@ -49,15 +49,16 @@ def _normalize_cf_gateway_url(raw_url: str, account_id: str) -> str:
 
 
 def _resolve_cf_text_model(raw_model: str) -> str:
-    """Replace retired Cloudflare llama-3.1-8b-instruct (410 Gone) with active fp8-fast model."""
+    """Replace retired Cloudflare models (410 Gone) or empty value with flagship free-tier model."""
     cleaned = raw_model.strip()
     retired = {
         "",
         "@cf/meta/llama-3.1-8b-instruct",
         "@cf/meta/llama-3.1-8b-instruct-fp8",
+        "@cf/google/gemma-3-12b-it",
     }
     if cleaned in retired:
-        return "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+        return "@cf/openai/gpt-oss-120b"
     return cleaned
 
 
@@ -77,13 +78,15 @@ class Settings:
     gemini_api_key_fallback: str
     gemini_model: str
     gemini_fallback_model: str
-    groq_api_key: str
-    groq_model: str
-    groq_whisper_model: str
+    nvidia_api_key: str
+    nvidia_model: str
+    github_models_token: str
+    github_models_model: str
     cloudflare_account_id: str
     cloudflare_api_token: str
     cloudflare_text_model: str
     cloudflare_image_model: str
+    cloudflare_whisper_model: str
     openrouter_api_key: str
     openrouter_model: str
     partner_webhook_url: str
@@ -126,10 +129,10 @@ def get_settings() -> Settings:
         if cleaned and cleaned != "*" and cleaned not in parsed_origins:
             parsed_origins.append(cleaned)
 
-    raw_order = os.getenv("LLM_PROVIDER_ORDER", "gemini,groq,cloudflare,openrouter")
+    raw_order = os.getenv("LLM_PROVIDER_ORDER", "gemini,cloudflare,nvidia,openrouter,github_models")
     provider_order = tuple(
         p.strip().lower() for p in raw_order.split(",") if p.strip()
-    ) or ("gemini", "groq", "cloudflare", "openrouter")
+    ) or ("gemini", "cloudflare", "nvidia", "openrouter", "github_models")
 
     cf_account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
     cf_gateway_url = _normalize_cf_gateway_url(os.getenv("CLOUDFLARE_AI_GATEWAY_URL", ""), cf_account_id)
@@ -146,16 +149,20 @@ def get_settings() -> Settings:
         cloudflare_ai_gateway_url=cf_gateway_url,
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         gemini_api_key_fallback=os.getenv("GEMINI_API_KEY_FALLBACK", "").strip(),
-        gemini_model=os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen",
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-4-helium").strip() or "gemini-4-helium",
         gemini_fallback_model=(
             os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite").strip()
             or "gemini-3.5-flash-lite"
         ),
-        groq_api_key=os.getenv("GROQ_API_KEY", "").strip(),
-        groq_model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip() or "llama-3.3-70b-versatile",
-        groq_whisper_model=(
-            os.getenv("GROQ_WHISPER_MODEL", "whisper-large-v3-turbo").strip()
-            or "whisper-large-v3-turbo"
+        nvidia_api_key=os.getenv("NVIDIA_API_KEY", "").strip(),
+        nvidia_model=(
+            os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b").strip()
+            or "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        ),
+        github_models_token=os.getenv("GITHUB_MODELS_TOKEN", "").strip(),
+        github_models_model=(
+            os.getenv("GITHUB_MODELS_MODEL", "openai/gpt-4.1-mini").strip()
+            or "openai/gpt-4.1-mini"
         ),
         cloudflare_account_id=cf_account_id,
         cloudflare_api_token=os.getenv("CLOUDFLARE_API_TOKEN", "").strip(),
@@ -164,14 +171,11 @@ def get_settings() -> Settings:
             os.getenv("CLOUDFLARE_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell").strip()
             or "@cf/black-forest-labs/flux-1-schnell"
         ),
+        cloudflare_whisper_model=(
+            os.getenv("CLOUDFLARE_WHISPER_MODEL", "@cf/openai/whisper-large-v3-turbo").strip()
+            or "@cf/openai/whisper-large-v3-turbo"
+        ),
         openrouter_api_key=os.getenv("OPENROUTER_API_KEY", "").strip(),
         openrouter_model=os.getenv("OPENROUTER_MODEL", "openrouter/free").strip() or "openrouter/free",
         partner_webhook_url=os.getenv("PARTNER_WEBHOOK_URL", "").strip(),
     )
-
-
-# Backward-compatible module constants used by existing imports
-_s = get_settings()
-SUPABASE_URL = _s.supabase_url
-SUPABASE_KEY = _s.supabase_key
-FRONTEND_URL = _s.frontend_url

@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any, Literal
+from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.geometry import CardinalFacing, LotShape, OccupantProfile, OptionCode, SoilType
+
+_MAX_LAYOUT_JSON_BYTES = 200_000
+
+
+def _validate_layout_json_size(value: dict[str, Any] | None) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    if len(json.dumps(value, separators=(",", ":")).encode("utf-8")) > _MAX_LAYOUT_JSON_BYTES:
+        raise ValueError("Ukuran layout_json melebihi batas maksimal 200 KB.")
+    return value
 
 
 class ProjectCreateRequest(BaseModel):
@@ -27,6 +39,11 @@ class ProjectCreateRequest(BaseModel):
     layout_json: dict[str, Any] = Field(default_factory=dict)
     occupant_profile: OccupantProfile = Field(default_factory=OccupantProfile)
     custom_price_overrides: dict[str, int] = Field(default_factory=dict)
+
+    @field_validator("layout_json")
+    @classmethod
+    def check_layout_size(cls, v: dict[str, Any]) -> dict[str, Any]:
+        return _validate_layout_json_size(v) or {}
 
     def resolved_width(self) -> float:
         return float(self.lot_width_m if self.lot_width_m is not None else (self.width if self.width is not None else 6.0))
@@ -51,9 +68,14 @@ class ProjectUpdateRequest(BaseModel):
     occupant_profile: OccupantProfile | None = None
     custom_price_overrides: dict[str, int] | None = None
 
+    @field_validator("layout_json")
+    @classmethod
+    def check_layout_size(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        return _validate_layout_json_size(v)
+
 
 class AgentRunCreateRequest(BaseModel):
-    project_id: str | None = None
+    project_id: UUID | None = None
     goal_prompt: str = Field(min_length=5, max_length=3000)
     region_code: str | None = None
     lot_shape: LotShape | None = None

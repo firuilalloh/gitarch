@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from typing import Literal
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from app.agent.orchestrator import get_memory_version
+from app.core.rate_limit import client_ip_from_request, rate_limiter
 from app.dependencies.auth import AuthContext, get_auth_context
 from app.engines.exporters import generate_excel_boq, generate_pdf_dossier
 from app.schemas.geometry import FloorplanGeometry
@@ -64,12 +66,20 @@ def _load_version_for_export(version_id: str, ctx: AuthContext) -> tuple[str, Fl
 
 @router.get("/{version_id}/pdf")
 def export_pdf(
-    version_id: str,
+    version_id: UUID,
+    request: Request,
     mode: Literal["owner", "builder"] = Query(default="owner"),
     ctx: AuthContext = Depends(get_auth_context),
 ) -> Response:
     """Download 2-Mode PDF Dossier: 'owner' (Pemilik Rumah) or 'builder' (Lembar Lapangan Tukang)."""
-    title, geometry, audit, rab = _load_version_for_export(version_id, ctx)
+    rate_limiter.check(
+        f"exports:pdf:{ctx.user_id}:{client_ip_from_request(request)}",
+        limit=20,
+        window_seconds=300,
+        message="Terlalu banyak permintaan unduhan PDF.",
+    )
+    vid = str(version_id)
+    title, geometry, audit, rab = _load_version_for_export(vid, ctx)
     pdf_bytes = generate_pdf_dossier(
         project_title=title,
         geometry=geometry,
@@ -81,17 +91,25 @@ def export_pdf(
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="GitArch_{suffix}_{version_id[:8]}.pdf"'},
+        headers={"Content-Disposition": f'attachment; filename="GitArch_{suffix}_{vid[:8]}.pdf"'},
     )
 
 
 @router.get("/{version_id}/xlsx")
 def export_xlsx(
-    version_id: str,
+    version_id: UUID,
+    request: Request,
     ctx: AuthContext = Depends(get_auth_context),
 ) -> Response:
     """Download 3-sheet Excel BoQ (.xlsx) with strict Anti-Excel Formula Injection sanitization."""
-    title, geometry, audit, rab = _load_version_for_export(version_id, ctx)
+    rate_limiter.check(
+        f"exports:xlsx:{ctx.user_id}:{client_ip_from_request(request)}",
+        limit=20,
+        window_seconds=300,
+        message="Terlalu banyak permintaan unduhan Excel BoQ.",
+    )
+    vid = str(version_id)
+    title, geometry, audit, rab = _load_version_for_export(vid, ctx)
     xlsx_bytes = generate_excel_boq(
         project_title=title,
         geometry=geometry,
@@ -101,5 +119,5 @@ def export_xlsx(
     return Response(
         content=xlsx_bytes,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="GitArch_BoQ_{version_id[:8]}.xlsx"'},
+        headers={"Content-Disposition": f'attachment; filename="GitArch_BoQ_{vid[:8]}.xlsx"'},
     )

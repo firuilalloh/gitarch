@@ -2,7 +2,7 @@
 
 Exposes:
   - GET /api/gemini/models
-  - POST /api/generate-layout (powered by deterministic spatial_solver.py + 4-Tier llm_gateway.py!)
+  - POST /api/generate-layout (powered by deterministic spatial_solver.py + 5-Tier llm_gateway.py)
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from fastapi import APIRouter, Request, Response
 from app.agent.llm_gateway import get_available_model_options, parse_brief_with_gateway
 from app.core.rate_limit import client_ip_from_request, rate_limiter
 from app.core.security import detect_prompt_injection_signal
+from app.core.utils import format_idr
 from app.engines.pbg_tropical_auditor import audit_floorplan
 from app.engines.rab_engine import calculate_rab
 from app.engines.spatial_solver import solve_three_options, to_frontend_legacy_layout
@@ -79,7 +80,7 @@ async def generate_layout_compat(
         occupant_profile=brief.occupant_profile,
     )
 
-    rab_rp = f"Rp{rab.total_stage1_idr:,}".replace(",", ".")
+    rab_rp = format_idr(rab.total_stage1_idr)
     extra_warn = (
         " [Peringatan: teks tidak biasa diabaikan, ukuran & estimasi dikunci mesin deterministik.]"
         if injection

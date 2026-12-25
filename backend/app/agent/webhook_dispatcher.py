@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -11,6 +10,7 @@ from fastapi import HTTPException, status
 
 from app.core.config import Settings, get_settings
 from app.core.ssrf import validate_webhook_url
+from app.core.utils import format_idr
 
 
 @dataclass(frozen=True)
@@ -22,10 +22,6 @@ class WebhookDispatchResult:
     error_reason: str | None
     payload_summary: dict[str, Any]
     approved_by_user_at: str
-
-
-def _fmt_idr(val: int) -> str:
-    return f"Rp{int(val):,}".replace(",", ".")
 
 
 def resolve_webhook_target(
@@ -96,7 +92,7 @@ async def dispatch_rfq_webhook(
             f"**[GitArch RFQ Terotorisasi Gate #2]** `{project_title}`\n"
             f"• **Kavling & Wilayah:** {lot_summary} — {region_name}\n"
             f"• **Opsi Terpilih:** {option_label}\n"
-            f"• **RAB Tahap 1:** {_fmt_idr(stage1_rab_idr)} | **Tahap 2:** {_fmt_idr(stage2_rab_idr)}\n"
+            f"• **RAB Tahap 1:** {format_idr(stage1_rab_idr)} | **Tahap 2:** {format_idr(stage2_rab_idr)}\n"
             f"• **Audit Tropis / Pre-PBG:** Skor {healthy_score}/100 (`{pre_pbg_status}`)\n"
             f"• **Catatan:** {note_for_partner}\n"
             f"_Disetujui pengguna pada {approved_by_user_at}._"
@@ -141,7 +137,3 @@ async def dispatch_rfq_webhook(
             payload_summary=payload_summary,
             approved_by_user_at=approved_by_user_at,
         )
-
-
-def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()

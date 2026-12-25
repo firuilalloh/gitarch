@@ -7,10 +7,14 @@ import uuid
 from typing import Any
 
 import httpx
-from fastapi import HTTPException, status
 
 from app.core.config import Settings, get_settings
-from app.core.security import MAX_SNAPSHOT_UPLOAD_BYTES, sanitize_untrusted_prompt_text, verify_image_upload
+from app.core.security import (
+    MAX_SNAPSHOT_UPLOAD_BYTES,
+    detect_prompt_injection_signal,
+    sanitize_untrusted_prompt_text,
+    verify_image_upload,
+)
 
 
 async def render_facade_from_snapshot(
@@ -27,7 +31,10 @@ async def render_facade_from_snapshot(
     """Validate 3D snapshot (anti MIME-spoofing & image-bomb) and render photorealistic tropical facade."""
     verify_image_upload(snapshot_bytes, max_bytes=MAX_SNAPSHOT_UPLOAD_BYTES)
     cfg = settings or get_settings()
-    safe_style = sanitize_untrusted_prompt_text(style_prompt, max_length=280) or "minimalis tropis modern Indonesia"
+    if detect_prompt_injection_signal(style_prompt):
+        safe_style = "minimalis tropis modern Indonesia"
+    else:
+        safe_style = sanitize_untrusted_prompt_text(style_prompt, max_length=280) or "minimalis tropis modern Indonesia"
 
     prompt = (
         f"Architectural exterior photograph of an Indonesian narrow-lot tropical house ({lot_summary}, facing {facing}), "

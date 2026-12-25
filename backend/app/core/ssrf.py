@@ -19,6 +19,10 @@ _BLOCKED_HOSTNAMES = frozenset(
 )
 
 
+_CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
+_ALLOWED_HTTPS_PORTS = frozenset({443, 8443})
+
+
 def _is_forbidden_ip(ip_str: str) -> bool:
     try:
         ip = ipaddress.ip_address(ip_str)
@@ -26,8 +30,11 @@ def _is_forbidden_ip(ip_str: str) -> bool:
         return True
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
+    if isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT_NETWORK:
+        return True
     return (
-        ip.is_private
+        not ip.is_global
+        or ip.is_private
         or ip.is_loopback
         or ip.is_link_local
         or ip.is_multicast
@@ -41,8 +48,9 @@ def validate_webhook_url(raw_url: str, *, resolve_dns: bool = True) -> tuple[str
 
     Rules:
     - HTTPS scheme ONLY (rejects http://, file://, ftp://, gopher://, etc.)
+    - Standard HTTPS ports only (443 or 8443; blocks internal/DB ports)
     - Rejects embedded credentials (user:pass@host)
-    - Rejects direct loopback/private/link-local/cloud-metadata IPs and internal hostnames
+    - Rejects direct loopback/private/CGNAT/link-local/cloud-metadata IPs and internal hostnames
     - Resolves DNS and verifies EVERY returned A/AAAA record is a public routable IP
     """
     cleaned = (raw_url or "").strip()
@@ -57,6 +65,18 @@ def validate_webhook_url(raw_url: str, *, resolve_dns: bool = True) -> tuple[str
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="URL webhook tidak boleh memuat kredensial tertanam.",
+        )
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Port URL webhook tidak valid.",
+        ) from exc
+    if port is not None and port not in _ALLOWED_HTTPS_PORTS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Port webhook tidak diizinkan; gunakan HTTPS standar (443).",
         )
     hostname = (parsed.hostname or "").strip().lower().rstrip(".")
     if not hostname or hostname in _BLOCKED_HOSTNAMES or hostname.endswith(".local") or hostname.endswith(".internal"):

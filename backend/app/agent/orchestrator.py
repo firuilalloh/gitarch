@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -14,7 +14,10 @@ from app.agent.llm_gateway import parse_brief_with_gateway
 from app.agent.webhook_dispatcher import dispatch_rfq_webhook, resolve_webhook_target
 from app.core.config import Settings, get_settings
 from app.core.security import detect_prompt_injection_signal, sanitize_untrusted_prompt_text
-from app.data.regional_prices import REGIONS_BY_CODE, get_region_items, resolve_region_code
+from app.core.utils import sanitize_price_overrides, utc_now_iso
+from app.data.regional_prices import get_region_items, resolve_region_code
+
+logger = logging.getLogger(__name__)
 from app.engines.exporters import generate_excel_boq, generate_pdf_dossier
 from app.engines.pbg_tropical_auditor import audit_floorplan
 from app.engines.rab_engine import calculate_rab
@@ -101,10 +104,6 @@ def _load_version_record(version_id: str, user_id: str, db: Any | None = None) -
         return None
 
 
-def _utc_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
 def _record_tool_log(
     run_state: dict[str, Any],
     *,
@@ -115,7 +114,7 @@ def _record_tool_log(
     duration_ms: int,
     db: Any | None = None,
 ) -> ToolLogEntry:
-    step_order = len(run_state["tool_logs"]) + 1
+    step_order = max((int(t.get("step_order", 0)) for t in run_state["tool_logs"]), default=0) + 1
     entry = ToolLogEntry(
         step_order=step_order,
         tool_name=tool_name,
@@ -123,7 +122,7 @@ def _record_tool_log(
         tool_input_json=tool_input,
         tool_output_summary_json=tool_output_summary,
         duration_ms=max(0, int(duration_ms)),
-        created_at=_utc_iso(),
+        created_at=utc_now_iso(),
     )
     run_state["tool_logs"].append(entry.model_dump())
 
@@ -141,8 +140,8 @@ def _record_tool_log(
                     "duration_ms": max(0, int(duration_ms)),
                 }
             ).execute()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to persist agent_tool_logs step %s: %s", step_order, type(exc).__name__)
     return entry
 
 
@@ -167,7 +166,8 @@ async def start_agent_run(
     """Execute Tools 1–5 autonomously and pause strictly at Approval Gate #1 (AWAITING_APPROVAL_LAYOUT)."""
     cfg = settings or get_settings()
     run_id = str(uuid.uuid4())
-    project_id = payload.project_id or str(uuid.uuid4())
+    project_id = str(payload.project_id) if payload.project_id else str(uuid.uuid4())
+    clean_overrides = sanitize_price_overrides(payload.custom_price_overrides)
 
     injection_flagged = detect_prompt_injection_signal(payload.goal_prompt)
     safe_prompt = sanitize_untrusted_prompt_text(payload.goal_prompt, max_length=2000)
@@ -196,11 +196,11 @@ async def start_agent_run(
             else []
         ),
         "persisted_to_db": False,
-        "created_at": _utc_iso(),
-        "updated_at": _utc_iso(),
+        "created_at": utc_now_iso(),
+        "updated_at": utc_now_iso(),
     }
 
-    # --- TOOL #1: parse_brief_and_site (1x LLM via 4-Tier Free Gateway + Zero-PII) ---
+    # --- TOOL #1: parse_brief_and_site (1x LLM via 5-Tier Free Gateway + Zero-PII) ---
     t0 = time.perf_counter()
     explicit_overrides = {
         k: v
@@ -249,7 +249,7 @@ async def start_agent_run(
                             "soil_type": brief.soil_type,
                             "target_budget_idr": brief.target_budget_idr,
                             "occupant_profile_json": brief.occupant_profile.model_dump(),
-                            "custom_price_overrides_json": payload.custom_price_overrides,
+                            "custom_price_overrides_json": clean_overrides,
                         }
                     )
                     .execute()
@@ -274,7 +274,8 @@ async def start_agent_run(
             ).execute()
             db.table("agent_runs").update({"status": "RUNNING"}).eq("id", run_id).eq("user_id", user_id).execute()
             run_state["persisted_to_db"] = True
-        except Exception:
+        except Exception as exc:
+            logger.warning("Failed to persist initial agent run to Supabase: %s", type(exc).__name__)
             run_state["persisted_to_db"] = False
 
     _record_tool_log(
@@ -336,7 +337,7 @@ async def start_agent_run(
             region_code=brief.region_code,
             target_budget_idr=brief.target_budget_idr,
             occupant_profile=brief.occupant_profile,
-            custom_price_overrides=payload.custom_price_overrides,
+            custom_price_overrides=clean_overrides,
             db_items_override=hspk_rows,
         )
         for o in options
@@ -376,7 +377,7 @@ async def start_agent_run(
             region_code=brief.region_code,
             target_budget_idr=brief.target_budget_idr,
             occupant_profile=brief.occupant_profile,
-            custom_price_overrides=payload.custom_price_overrides,
+            custom_price_overrides=clean_overrides,
             apply_ve_codes=recommended_ve_codes,
             db_items_override=hspk_rows,
         )
@@ -419,7 +420,7 @@ async def start_agent_run(
 
     run_state["status"] = "AWAITING_APPROVAL_LAYOUT"
     run_state["pending_proposal"] = pending_proposal
-    run_state["updated_at"] = _utc_iso()
+    run_state["updated_at"] = utc_now_iso()
 
     if db is not None and run_state.get("persisted_to_db"):
         try:
@@ -500,7 +501,7 @@ def approve_layout_gate1(
             detail=f"Approval Gate #1 tidak dapat diproses pada status '{run_state['status']}'.",
         )
 
-    decided_at = _utc_iso()
+    decided_at = utc_now_iso()
     if payload.decision == "REJECTED":
         run_state["status"] = "REJECTED"
         run_state["gate1_decision"] = "REJECTED"
@@ -511,8 +512,8 @@ def approve_layout_gate1(
                 db.table("agent_runs").update(
                     {"status": "REJECTED", "gate1_decision": "REJECTED", "gate1_decided_at": decided_at}
                 ).eq("id", run_id).eq("user_id", user_id).execute()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Failed to persist Gate #1 rejection: %s", type(exc).__name__)
         with _mem_lock:
             _mem_runs[run_id] = run_state
         return run_state
@@ -537,6 +538,7 @@ def approve_layout_gate1(
     region_code = resolve_region_code(brief_dict.get("region_code"))
     occupant_prof = OccupantProfile.model_validate(brief_dict.get("occupant_profile") or {})
     hspk_rows = _load_db_hspk_items(db, region_code)
+    clean_overrides = sanitize_price_overrides(payload.custom_price_overrides)
 
     # Recalculate RAB deterministically with user's chosen VE codes & local shop price overrides
     final_rab = calculate_rab(
@@ -544,7 +546,7 @@ def approve_layout_gate1(
         region_code=region_code,
         target_budget_idr=int(brief_dict.get("target_budget_idr") or 180_000_000),
         occupant_profile=occupant_prof,
-        custom_price_overrides=payload.custom_price_overrides,
+        custom_price_overrides=clean_overrides,
         apply_ve_codes=payload.apply_ve_codes,
         include_future_proof_foundation=payload.include_future_proof_foundation,
         db_items_override=hspk_rows,
@@ -554,6 +556,8 @@ def approve_layout_gate1(
     version_id = str(uuid.uuid4())
     version_num = 1
     legacy_layout_dict = to_frontend_legacy_layout(geometry).model_dump()
+    floor1_rooms = geometry.floors[0].rooms
+    built_area_stage1 = sum(r.w * r.h for r in floor1_rooms if r.is_enclosed)
     if db is not None and run_state.get("persisted_to_db"):
         try:
             ver_list = (
@@ -596,11 +600,11 @@ def approve_layout_gate1(
             db.table("projects").update(
                 {
                     "active_version_id": version_id,
-                    "rooms_count": len(geometry.rooms),
+                    "rooms_count": len(floor1_rooms),
                     "kdb": final_audit.kdb_pct,
                     "layout_json": legacy_layout_dict,
-                    "tag": f"Tipe {int(round(geometry.built_area_stage1_m2))} • {geometry.option_label[:32]}",
-                    "custom_price_overrides_json": payload.custom_price_overrides,
+                    "tag": f"Tipe {int(round(built_area_stage1))} • {geometry.option_label[:32]}",
+                    "custom_price_overrides_json": clean_overrides,
                 }
             ).eq("id", run_state["project_id"]).eq("user_id", user_id).execute()
             db.table("agent_runs").update(
@@ -611,8 +615,8 @@ def approve_layout_gate1(
                     "gate1_decided_at": decided_at,
                 }
             ).eq("id", run_id).eq("user_id", user_id).execute()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to persist Gate #1 approval to Supabase: %s", type(exc).__name__)
 
     version_record = {
         "id": version_id,
@@ -673,7 +677,7 @@ def request_dispatch_gate2(
     user_id: str,
     db: Any | None = None,
 ) -> dict[str, Any]:
-    """Prepare Gate #2 preview (PDF 2 Mode, Excel BoQ, & synthetic RFQ payload) and pause for human approval."""
+    """Prepare Gate #2 preview (PDF 2 Mode, Excel BoQ, & validated RFQ target) and pause for human approval."""
     run_state = get_agent_run(run_id, user_id=user_id, db=db)
 
     if run_state["status"] not in ("LAYOUT_COMMITTED", "AWAITING_APPROVAL_DISPATCH"):
@@ -708,15 +712,15 @@ def request_dispatch_gate2(
 
     run_state["status"] = "AWAITING_APPROVAL_DISPATCH"
     run_state["pending_dispatch"] = preview
-    run_state["updated_at"] = _utc_iso()
+    run_state["updated_at"] = utc_now_iso()
 
     if db is not None and run_state.get("persisted_to_db"):
         try:
             db.table("agent_runs").update(
                 {"status": "AWAITING_APPROVAL_DISPATCH", "pending_dispatch_json": preview}
             ).eq("id", run_id).eq("user_id", user_id).execute()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to persist Gate #2 preview: %s", type(exc).__name__)
 
     with _mem_lock:
         _mem_runs[run_id] = run_state
@@ -741,7 +745,7 @@ async def approve_dispatch_gate2(
             detail=f"Approval Gate #2 tidak dapat diproses pada status '{run_state['status']}'.",
         )
 
-    decided_at = _utc_iso()
+    decided_at = utc_now_iso()
     if payload.decision == "REJECTED":
         run_state["status"] = "LAYOUT_COMMITTED"
         run_state["gate2_decision"] = "REJECTED"
@@ -752,8 +756,8 @@ async def approve_dispatch_gate2(
                 db.table("agent_runs").update(
                     {"status": "LAYOUT_COMMITTED", "gate2_decision": "REJECTED", "gate2_decided_at": decided_at}
                 ).eq("id", run_id).eq("user_id", user_id).execute()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Failed to persist Gate #2 rejection: %s", type(exc).__name__)
         with _mem_lock:
             _mem_runs[run_id] = run_state
         return run_state
@@ -848,8 +852,8 @@ async def approve_dispatch_gate2(
                     "approved_by_user_at": decided_at,
                 }
             ).execute()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to persist Gate #2 webhook dispatch: %s", type(exc).__name__)
 
     run_state["status"] = "COMPLETED"
     run_state["gate2_decision"] = "APPROVED"

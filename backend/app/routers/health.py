@@ -44,7 +44,8 @@ def health_check() -> dict[str, object]:
         "regions_in_db": regions_count,
         "ai_providers_configured": {
             "gemini": bool(settings.gemini_keys),
-            "groq": bool(settings.groq_api_key),
+            "nvidia": bool(settings.nvidia_api_key),
+            "github_models": bool(settings.github_models_token),
             "cloudflare_ai": bool(settings.cloudflare_account_id and settings.cloudflare_api_token),
             "openrouter": bool(settings.openrouter_api_key),
             "cloudflare_gateway": bool(settings.cloudflare_ai_gateway_url),
