@@ -67,3 +67,19 @@ def test_hspk_regions_and_items_endpoints() -> None:
     assert body["region_code"] == "sleman_diy"
     assert body["land_price_per_m2_idr"] == 4_983_000
     assert body["count"] == 20
+
+
+def test_cloudflare_gateway_url_normalization_and_retired_model_upgrade() -> None:
+    from app.core.config import _normalize_cf_gateway_url, _resolve_cf_text_model
+
+    acct = "0123456789abcdef0123456789abcdef"
+    assert (
+        _normalize_cf_gateway_url(f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/run/gitarch", acct)
+        == f"https://gateway.ai.cloudflare.com/v1/{acct}/gitarch"
+    )
+    assert (
+        _normalize_cf_gateway_url(f"https://gateway.ai.cloudflare.com/v1/{acct}/gitarch/", acct)
+        == f"https://gateway.ai.cloudflare.com/v1/{acct}/gitarch"
+    )
+    assert _resolve_cf_text_model("@cf/meta/llama-3.1-8b-instruct") == "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+    assert _resolve_cf_text_model("@cf/meta/llama-3.3-70b-instruct-fp8-fast") == "@cf/meta/llama-3.3-70b-instruct-fp8-fast"

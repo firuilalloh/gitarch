@@ -27,6 +27,7 @@ def create_anon_client(settings: Settings | None = None) -> Client:
         options=ClientOptions(
             auto_refresh_token=False,
             persist_session=False,
+            postgrest_client_timeout=15,
         ),
     )
 
@@ -41,6 +42,7 @@ def create_user_client(access_token: str, settings: Settings | None = None) -> C
         options=ClientOptions(
             auto_refresh_token=False,
             persist_session=False,
+            postgrest_client_timeout=15,
             headers={"Authorization": f"Bearer {access_token}"},
         ),
     )
