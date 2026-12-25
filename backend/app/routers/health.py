@@ -30,9 +30,9 @@ def health_check() -> dict[str, object]:
     if settings.is_supabase_configured:
         try:
             client = create_anon_client(settings)
-            res = client.table("hspk_regions").select("code", count="exact").limit(1).execute()
+            res = client.table("hspk_regions").select("code").eq("is_active", True).execute()
             db_status = "connected"
-            regions_count = int(getattr(res, "count", None) or len(res.data or []))
+            regions_count = len(res.data or [])
         except Exception:
             db_status = "degraded"
 

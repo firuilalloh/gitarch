@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 _COOLDOWN_SECONDS = 60.0
 _CACHE_TTL_SECONDS = 1200.0  # 20 minutes preset hash-cache
 _CACHE_MAX_ENTRIES = 256
+_GATEWAY_DEADLINE_SECONDS = 18.0  # Hard ceiling across all providers to prevent HTTP worker timeouts
+_PER_CALL_TIMEOUT_SECONDS = 7.5
 
 _state_lock = threading.Lock()
 _cooldown_until: dict[str, float] = {}
@@ -220,7 +222,11 @@ def get_available_model_options(settings: Settings | None = None) -> dict[str, A
             "description": "Cadangan gratis stabil di edge Cloudflare.",
         },
         {
-            "id": f"openrouter/{cfg.openrouter_model}",
+            "id": (
+                cfg.openrouter_model
+                if cfg.openrouter_model.startswith("openrouter/")
+                else f"openrouter/{cfg.openrouter_model}"
+            ),
             "label": "OpenRouter Free Router (Cadangan Lintas Vendor)",
             "description": "Router multi-model lintas vendor.",
         },
@@ -234,9 +240,9 @@ async def _call_gemini_json(
     user_prompt: str,
     api_key: str,
     model_name: str,
-    timeout_s: float = 9.0,
+    timeout_s: float = 15.0,
 ) -> dict[str, Any] | None:
-    """Invoke Google Gemini Interactions/GenerateContent API via google-genai (store=False, no deprecated params)."""
+    """Invoke Google Gemini Interactions API via google-genai v1 (store=False, no deprecated or v1beta-only params)."""
     from google import genai  # local import so pure-offline tests work without SDK overhead
     from google.genai import types
 
@@ -245,14 +251,13 @@ async def _call_gemini_json(
             api_key=api_key,
             http_options=types.HttpOptions(timeout=int(timeout_s * 1000)),
         )
-        # Prefer Interactions API when available in google-genai >= 3.5, fallback cleanly to models.generate_content
+        # Prefer Interactions API (v1); omit response_mime_type (v1beta-only) and extract JSON robustly
         if hasattr(client, "interactions"):
             res = client.interactions.create(
                 model=model_name,
                 system_instruction=system_prompt,
                 input=user_prompt,
                 store=False,
-                response_mime_type="application/json",
                 generation_config={"thinking_level": "low"},
                 timeout=timeout_s,
             )
@@ -356,9 +361,16 @@ async def parse_brief_with_gateway(
 
     chosen_model = "local-fallback"
     parsed_json: dict[str, Any] | None = None
+    deadline = time.monotonic() + _GATEWAY_DEADLINE_SECONDS
+
+    def _next_timeout() -> float:
+        remaining = deadline - time.monotonic()
+        if remaining < 1.5:
+            return 0.0
+        return min(_PER_CALL_TIMEOUT_SECONDS, remaining)
 
     for provider in cfg.llm_provider_order:
-        if parsed_json is not None:
+        if parsed_json is not None or _next_timeout() <= 0.0:
             break
 
         if provider == "gemini" and cfg.gemini_keys:
@@ -368,6 +380,9 @@ async def parse_brief_with_gateway(
                     models_to_try.append(m)
             for key_idx, api_key in enumerate(cfg.gemini_keys):
                 for m_name in models_to_try:
+                    call_timeout = _next_timeout()
+                    if call_timeout <= 0.0:
+                        break
                     cd_key = f"gemini:{key_idx}:{m_name}"
                     if _in_cooldown(cd_key):
                         continue
@@ -377,19 +392,27 @@ async def parse_brief_with_gateway(
                             user_prompt=user_prompt,
                             api_key=api_key,
                             model_name=m_name,
+                            timeout_s=call_timeout,
                         )
                         if parsed_json:
                             chosen_model = m_name
                             break
                     except Exception as exc:
-                        logger.warning("Gemini tier failed (%s): %s", m_name, type(exc).__name__)
+                        exc_name = type(exc).__name__
+                        logger.warning("Gemini tier failed (%s): %s", m_name, exc_name)
                         _mark_cooldown(cd_key)
-                if parsed_json:
+                        if "Timeout" in exc_name:
+                            # Network timeout to Google endpoint: jump directly to next provider instead of burning deadline
+                            break
+                if parsed_json or _next_timeout() <= 0.0:
+                    break
+                if _in_cooldown(f"gemini:{key_idx}:{models_to_try[0]}") and len(models_to_try) == 1:
                     break
 
         elif provider == "groq" and cfg.groq_api_key:
+            call_timeout = _next_timeout()
             cd_key = f"groq:{cfg.groq_model}"
-            if not _in_cooldown(cd_key):
+            if call_timeout > 0.0 and not _in_cooldown(cd_key):
                 try:
                     base_url = (
                         f"{cfg.cloudflare_ai_gateway_url}/groq/chat/completions"
@@ -402,6 +425,7 @@ async def parse_brief_with_gateway(
                         model_name=cfg.groq_model,
                         system_prompt=system_prompt,
                         user_prompt=user_prompt,
+                        timeout_s=call_timeout,
                     )
                     if parsed_json:
                         chosen_model = f"groq/{cfg.groq_model}"
@@ -412,28 +436,42 @@ async def parse_brief_with_gateway(
         elif provider == "cloudflare" and cfg.cloudflare_account_id and cfg.cloudflare_api_token:
             cd_key = f"cloudflare:{cfg.cloudflare_text_model}"
             if not _in_cooldown(cd_key):
-                try:
-                    endpoint = (
-                        f"{cfg.cloudflare_ai_gateway_url}/workers-ai/v1/chat/completions"
-                        if cfg.cloudflare_ai_gateway_url
-                        else f"https://api.cloudflare.com/client/v4/accounts/{cfg.cloudflare_account_id}/ai/v1/chat/completions"
-                    )
-                    parsed_json = await _call_openai_compat_json(
-                        endpoint_url=endpoint,
-                        api_key=cfg.cloudflare_api_token,
-                        model_name=cfg.cloudflare_text_model,
-                        system_prompt=system_prompt,
-                        user_prompt=user_prompt,
-                    )
-                    if parsed_json:
-                        chosen_model = f"cloudflare/{cfg.cloudflare_text_model}"
-                except Exception as exc:
-                    logger.warning("Cloudflare Workers AI tier failed: %s", type(exc).__name__)
+                direct_ep = (
+                    f"https://api.cloudflare.com/client/v4/accounts/{cfg.cloudflare_account_id}"
+                    "/ai/v1/chat/completions"
+                )
+                endpoints_to_try = []
+                if cfg.cloudflare_ai_gateway_url:
+                    endpoints_to_try.append(f"{cfg.cloudflare_ai_gateway_url}/workers-ai/v1/chat/completions")
+                endpoints_to_try.append(direct_ep)
+
+                cf_failed = True
+                for endpoint in endpoints_to_try:
+                    call_timeout = _next_timeout()
+                    if call_timeout <= 0.0:
+                        break
+                    try:
+                        parsed_json = await _call_openai_compat_json(
+                            endpoint_url=endpoint,
+                            api_key=cfg.cloudflare_api_token,
+                            model_name=cfg.cloudflare_text_model,
+                            system_prompt=system_prompt,
+                            user_prompt=user_prompt,
+                            timeout_s=call_timeout,
+                        )
+                        if parsed_json:
+                            chosen_model = f"cloudflare/{cfg.cloudflare_text_model}"
+                            cf_failed = False
+                            break
+                    except Exception as exc:
+                        logger.warning("Cloudflare Workers AI tier failed: %s", type(exc).__name__)
+                if cf_failed:
                     _mark_cooldown(cd_key)
 
         elif provider == "openrouter" and cfg.openrouter_api_key:
+            call_timeout = _next_timeout()
             cd_key = f"openrouter:{cfg.openrouter_model}"
-            if not _in_cooldown(cd_key):
+            if call_timeout > 0.0 and not _in_cooldown(cd_key):
                 try:
                     parsed_json = await _call_openai_compat_json(
                         endpoint_url="https://openrouter.ai/api/v1/chat/completions",
@@ -445,9 +483,14 @@ async def parse_brief_with_gateway(
                             "HTTP-Referer": cfg.frontend_url,
                             "X-Title": "GitArch AI Architectural Workspace",
                         },
+                        timeout_s=call_timeout,
                     )
                     if parsed_json:
-                        chosen_model = f"openrouter/{cfg.openrouter_model}"
+                        chosen_model = (
+                            cfg.openrouter_model
+                            if cfg.openrouter_model.startswith("openrouter/")
+                            else f"openrouter/{cfg.openrouter_model}"
+                        )
                 except Exception as exc:
                     logger.warning("OpenRouter tier failed: %s", type(exc).__name__)
                     _mark_cooldown(cd_key)

@@ -32,6 +32,35 @@ def _split_csv(raw: str) -> tuple[str, ...]:
     return tuple(seen)
 
 
+def _normalize_cf_gateway_url(raw_url: str, account_id: str) -> str:
+    """Accept official gateway.ai.cloudflare.com/v1/<acct>/<gw> or auto-normalize Cloudflare's new REST URL."""
+    cleaned = raw_url.strip().rstrip("/")
+    if not cleaned:
+        return ""
+    if cleaned.startswith("https://gateway.ai.cloudflare.com/v1/"):
+        return cleaned
+    # Auto-convert accidental paste of https://api.cloudflare.com/client/v4/accounts/<id>/ai/run/<gw>
+    marker = "/ai/run/"
+    if "api.cloudflare.com" in cleaned and marker in cleaned and account_id:
+        gw_id = cleaned.split(marker, 1)[1].strip("/").split("/")[0]
+        if gw_id:
+            return f"https://gateway.ai.cloudflare.com/v1/{account_id}/{gw_id}"
+    return ""
+
+
+def _resolve_cf_text_model(raw_model: str) -> str:
+    """Replace retired Cloudflare llama-3.1-8b-instruct (410 Gone) with active fp8-fast model."""
+    cleaned = raw_model.strip()
+    retired = {
+        "",
+        "@cf/meta/llama-3.1-8b-instruct",
+        "@cf/meta/llama-3.1-8b-instruct-fp8",
+    }
+    if cleaned in retired:
+        return "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+    return cleaned
+
+
 @dataclass(frozen=True)
 class Settings:
     """Immutable application settings loaded from environment variables."""
@@ -102,6 +131,10 @@ def get_settings() -> Settings:
         p.strip().lower() for p in raw_order.split(",") if p.strip()
     ) or ("gemini", "groq", "cloudflare", "openrouter")
 
+    cf_account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    cf_gateway_url = _normalize_cf_gateway_url(os.getenv("CLOUDFLARE_AI_GATEWAY_URL", ""), cf_account_id)
+    cf_text_model = _resolve_cf_text_model(os.getenv("CLOUDFLARE_TEXT_MODEL", ""))
+
     return Settings(
         app_name="GitArch API",
         app_version="1.0.0",
@@ -110,7 +143,7 @@ def get_settings() -> Settings:
         frontend_url=frontend_url,
         allowed_origins=tuple(parsed_origins),
         llm_provider_order=provider_order,
-        cloudflare_ai_gateway_url=os.getenv("CLOUDFLARE_AI_GATEWAY_URL", "").strip().rstrip("/"),
+        cloudflare_ai_gateway_url=cf_gateway_url,
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         gemini_api_key_fallback=os.getenv("GEMINI_API_KEY_FALLBACK", "").strip(),
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen",
@@ -124,12 +157,9 @@ def get_settings() -> Settings:
             os.getenv("GROQ_WHISPER_MODEL", "whisper-large-v3-turbo").strip()
             or "whisper-large-v3-turbo"
         ),
-        cloudflare_account_id=os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip(),
+        cloudflare_account_id=cf_account_id,
         cloudflare_api_token=os.getenv("CLOUDFLARE_API_TOKEN", "").strip(),
-        cloudflare_text_model=(
-            os.getenv("CLOUDFLARE_TEXT_MODEL", "@cf/meta/llama-3.1-8b-instruct").strip()
-            or "@cf/meta/llama-3.1-8b-instruct"
-        ),
+        cloudflare_text_model=cf_text_model,
         cloudflare_image_model=(
             os.getenv("CLOUDFLARE_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell").strip()
             or "@cf/black-forest-labs/flux-1-schnell"
