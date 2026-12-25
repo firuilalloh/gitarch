@@ -36,7 +36,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept"],
-    expose_headers=["X-Gemini-Model", "Retry-After"],
+    expose_headers=["X-Gemini-Model", "X-AI-Collaboration", "Retry-After"],
 )
 
 

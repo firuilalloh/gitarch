@@ -42,6 +42,17 @@ def health_check() -> dict[str, object]:
         "version": settings.app_version,
         "database": db_status,
         "regions_in_db": regions_count,
+        "ai_collaboration_mode": (
+            "multi-provider-ensemble" if settings.ai_collaboration_enabled else "single-provider-failover"
+        ),
+        "ai_collaboration_roles": {
+            "brief_lead_parser": "gemini",
+            "brief_peer_consensus": "cloudflare",
+            "architect_consultant": "nvidia",
+            "budget_ve_advisor": "openrouter",
+            "buildability_pbg_reviewer": "github_models",
+            "voice_and_facade_multimodal": "cloudflare",
+        },
         "ai_providers_configured": {
             "gemini": bool(settings.gemini_keys),
             "nvidia": bool(settings.nvidia_api_key),

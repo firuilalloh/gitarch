@@ -9,7 +9,11 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request, Response
 
-from app.agent.llm_gateway import get_available_model_options, parse_brief_with_gateway
+from app.agent.llm_gateway import (
+    get_available_model_options,
+    parse_brief_collaborative,
+    synthesize_architectural_advisory,
+)
 from app.core.rate_limit import client_ip_from_request, rate_limiter
 from app.core.security import detect_prompt_injection_signal
 from app.core.utils import format_idr
@@ -33,7 +37,7 @@ async def generate_layout_compat(
     request: Request,
     response: Response,
 ) -> LegacyLayoutResponse:
-    """Deterministic zero-hallucination layout generator bridging the existing Vue 2D/3D studio."""
+    """Deterministic zero-hallucination layout generator powered by Multi-Provider AI Collaboration."""
     ip = client_ip_from_request(request)
     rate_limiter.check(
         f"compat:generate:{ip}",
@@ -54,7 +58,7 @@ async def generate_layout_compat(
         plan_stage2=any(k in pref_lower for k in ("2 lantai", "lantai 2", "rumah tumbuh", "tumbuh")),
     )
 
-    brief, model_used, _ = await parse_brief_with_gateway(
+    brief, model_used, _, collab_meta = await parse_brief_collaborative(
         payload.preferensi or f"Rumah {payload.lebar}x{payload.panjang}m {payload.kamarTidur} kamar tidur",
         overrides={
             "lot_width_m": payload.lebar,
@@ -65,10 +69,10 @@ async def generate_layout_compat(
     )
 
     options = solve_three_options(brief)
-    if "hemat" in pref_lower or "budget" in pref_lower or "murah" in pref_lower:
-        selected = next(o for o in options if o.option_code == "BUDGET_FIRST")
-    elif "tumbuh" in pref_lower or "2 lantai" in pref_lower or "lantai 2" in pref_lower:
+    if "tumbuh" in pref_lower or "2 lantai" in pref_lower or "lantai 2" in pref_lower:
         selected = next(o for o in options if o.option_code == "RUMAH_TUMBUH")
+    elif any(k in pref_lower for k in ("hemat", "murah", "budget ketat", "budget minim", "efisien")):
+        selected = next(o for o in options if o.option_code == "BUDGET_FIRST")
     else:
         selected = next(o for o in options if o.option_code == "TROPICAL_COMFORT")
 
@@ -79,6 +83,13 @@ async def generate_layout_compat(
         target_budget_idr=brief.target_budget_idr,
         occupant_profile=brief.occupant_profile,
     )
+    advisory = await synthesize_architectural_advisory(
+        selected,
+        audit,
+        rab,
+        occupant_profile=brief.occupant_profile,
+        lead_contributors=list(collab_meta.get("contributors") or []),
+    )
 
     rab_rp = format_idr(rab.total_stage1_idr)
     extra_warn = (
@@ -86,11 +97,25 @@ async def generate_layout_compat(
         if injection
         else ""
     )
-    analysis = (
-        f"{selected.summary_id} "
-        f"Skor Tropis {audit.healthy_score}/100 (Pre-PBG: {audit.pre_pbg_status}, KDB {audit.kdb_pct}%). "
-        f"Estimasi RAB Tahap 1 ({rab.region_name}): {rab_rp}.{extra_warn}"
-    )
 
+    if advisory.get("roles"):
+        build_note = f"{advisory['buildability_review']} " if advisory.get("buildability_review") else ""
+        analysis = (
+            f"{advisory['executive_summary']} "
+            f"{advisory['tropical_strategy']} "
+            f"{advisory['budget_strategy']} "
+            f"{build_note}"
+            f"Data Terkunci — Skor Tropis {audit.healthy_score}/100 (Pre-PBG: {audit.pre_pbg_status}, KDB {audit.kdb_pct}%), "
+            f"Estimasi RAB Tahap 1 ({rab.region_name}): {rab_rp}.{extra_warn}"
+        )
+    else:
+        analysis = (
+            f"{selected.summary_id} "
+            f"Skor Tropis {audit.healthy_score}/100 (Pre-PBG: {audit.pre_pbg_status}, KDB {audit.kdb_pct}%). "
+            f"Estimasi RAB Tahap 1 ({rab.region_name}): {rab_rp}.{extra_warn}"
+        )
+
+    contributors = advisory.get("contributors") or [model_used]
     response.headers["X-Gemini-Model"] = model_used
+    response.headers["X-AI-Collaboration"] = ", ".join(str(c) for c in contributors[:5])
     return to_frontend_legacy_layout(selected, custom_analysis=analysis)

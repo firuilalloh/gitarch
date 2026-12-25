@@ -95,8 +95,19 @@ def test_pdf_xml_markup_injection_is_safely_escaped() -> None:
     rab = calculate_rab(geom, region_code="sleman_diy", target_budget_idr=180_000_000, occupant_profile=brief.occupant_profile)
 
     malicious_title = "Rumah A & B <para><b><script>alert(1)</script>"
-    pdf_owner = generate_pdf_dossier(project_title=malicious_title, geometry=geom, audit=audit, rab=rab, mode="owner")
-    pdf_builder = generate_pdf_dossier(project_title=malicious_title, geometry=geom, audit=audit, rab=rab, mode="builder")
+    malicious_advisory = {
+        "executive_summary": "Ringkasan <script> & <b>aman</b>",
+        "tropical_strategy": "Angin silang <tag> optimal",
+        "facade_recommendation": "Kisi kayu & roster",
+        "budget_strategy": "Hemat <= 180jt",
+        "ve_priority_tip": "Keramik 50x50",
+    }
+    pdf_owner = generate_pdf_dossier(
+        project_title=malicious_title, geometry=geom, audit=audit, rab=rab, mode="owner", advisory=malicious_advisory
+    )
+    pdf_builder = generate_pdf_dossier(
+        project_title=malicious_title, geometry=geom, audit=audit, rab=rab, mode="builder", advisory=malicious_advisory
+    )
     assert pdf_owner.startswith(b"%PDF-") and len(pdf_owner) > 1000
     assert pdf_builder.startswith(b"%PDF-") and len(pdf_builder) > 1000
 

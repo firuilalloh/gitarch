@@ -17,7 +17,9 @@ from app.schemas.rab import RabCalculationResult, TropicalAuditResult
 router = APIRouter(prefix="/api/v1/exports", tags=["Exports (PDF 2-Mode & Excel BoQ)"])
 
 
-def _load_version_for_export(version_id: str, ctx: AuthContext) -> tuple[str, FloorplanGeometry, TropicalAuditResult, RabCalculationResult]:
+def _load_version_for_export(
+    version_id: str, ctx: AuthContext
+) -> tuple[str, FloorplanGeometry, TropicalAuditResult, RabCalculationResult, dict[str, object] | None]:
     mem = get_memory_version(version_id, ctx.user_id)
     if mem:
         return (
@@ -25,6 +27,7 @@ def _load_version_for_export(version_id: str, ctx: AuthContext) -> tuple[str, Fl
             FloorplanGeometry.model_validate(mem["geometry"]),
             TropicalAuditResult.model_validate(mem["audit"]),
             RabCalculationResult.model_validate(mem["rab"]),
+            mem.get("advisory") if isinstance(mem.get("advisory"), dict) else None,
         )
 
     try:
@@ -54,6 +57,7 @@ def _load_version_for_export(version_id: str, ctx: AuthContext) -> tuple[str, Fl
                 FloorplanGeometry.model_validate(row["geometry_json"]),
                 TropicalAuditResult.model_validate(row["audit_result_json"]),
                 RabCalculationResult.model_validate(row["rab_result_json"]),
+                None,
             )
     except Exception:
         pass
@@ -79,13 +83,14 @@ def export_pdf(
         message="Terlalu banyak permintaan unduhan PDF.",
     )
     vid = str(version_id)
-    title, geometry, audit, rab = _load_version_for_export(vid, ctx)
+    title, geometry, audit, rab, advisory = _load_version_for_export(vid, ctx)
     pdf_bytes = generate_pdf_dossier(
         project_title=title,
         geometry=geometry,
         audit=audit,
         rab=rab,
         mode=mode,
+        advisory=advisory,
     )
     suffix = "Pemilik" if mode == "owner" else "Tukang"
     return Response(
@@ -109,7 +114,7 @@ def export_xlsx(
         message="Terlalu banyak permintaan unduhan Excel BoQ.",
     )
     vid = str(version_id)
-    title, geometry, audit, rab = _load_version_for_export(vid, ctx)
+    title, geometry, audit, rab, _ = _load_version_for_export(vid, ctx)
     xlsx_bytes = generate_excel_boq(
         project_title=title,
         geometry=geometry,

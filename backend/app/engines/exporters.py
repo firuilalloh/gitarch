@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from typing import Literal
+from typing import Any, Literal
 from xml.sax.saxutils import escape as xml_escape
 
 from openpyxl import Workbook
@@ -27,6 +27,7 @@ def generate_pdf_dossier(
     audit: TropicalAuditResult,
     rab: RabCalculationResult,
     mode: Literal["owner", "builder"] = "owner",
+    advisory: dict[str, Any] | None = None,
 ) -> bytes:
     """Generate a clean 2-Mode PDF report (owner summary OR field builder spec sheet)."""
     buf = io.BytesIO()
@@ -146,6 +147,19 @@ def generate_pdf_dossier(
             )
         )
         story.append(t_rab)
+
+    if isinstance(advisory, dict) and advisory.get("executive_summary"):
+        story.append(Paragraph("Rekomendasi Panel Konsultan Arsitek & Strategi Material", h2_style))
+        adv_lines = [
+            f"• Ringkasan Konsultan: {advisory.get('executive_summary', '')}",
+            f"• Strategi Iklim Tropis: {advisory.get('tropical_strategy', '')}",
+            f"• Rekomendasi Fasad: {advisory.get('facade_recommendation', '')}",
+            f"• Strategi Anggaran & VE: {advisory.get('budget_strategy', '')} {advisory.get('ve_priority_tip', '')}".strip(),
+            f"• Audit Struktur, MEP & Pre-PBG: {advisory.get('buildability_review', '')}",
+        ]
+        for line in adv_lines:
+            if line.split(":", 1)[-1].strip():
+                story.append(Paragraph(xml_escape(line), body_style))
 
     story.append(Spacer(1, 8))
     story.append(Paragraph(f"<i>Catatan: {xml_escape(audit.architect_disclaimer)}</i>", sub_style))

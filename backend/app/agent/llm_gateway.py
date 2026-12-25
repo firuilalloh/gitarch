@@ -1,12 +1,18 @@
-"""Multi-Provider Free-Tier AI Gateway (Zero-PII, Exact Model Routing, Cooldown, Hash-Cache, & Local Fallback).
+"""Collaborative Multi-Provider Free-Tier AI Gateway (Ensemble Consensus + Specialist Advisory + Failover).
 
-Provider chain (100% SERVER-ONLY, configurable via LLM_PROVIDER_ORDER):
-  Tier 1: Google AI Studio (Gemini 4 Helium / 3.5 Flash Lite / 3.1 Flash Lite, 2-key rotation)
-  Tier 2: Cloudflare Workers AI (GPT-OSS 120B, Llama 3.3 70B Fast, Llama 4 Scout, Qwen 3.8 27B + Whisper + FLUX)
-  Tier 3: NVIDIA NIM (Nemotron 3.5 Super 120B, Nemotron 3 Nano Omni 30B, Nemotron 3.5 Lightning 30B)
-  Tier 4: OpenRouter (openrouter/free auto-router & verified :free flagship models)
-  Tier 5: GitHub Models (OpenAI GPT-4.1 Mini / GPT-4o Mini via GitHub PAT)
-  Emergency: Local Deterministic Indonesian Regex/Rule Parser (guaranteed zero-crash)
+Architecture (100% SERVER-ONLY, Zero-PII, Zero Hallucinated Math):
+  Phase 1 — Parallel Dual-Model Brief Consensus:
+    Lead Provider (user-selected or Tier 1 Gemini 4 Helium / 3.5 Flash Lite) runs concurrently with a distinct
+    fast Peer Provider (Cloudflare Llama 3.3 70B Fast ~1.8s / NVIDIA Lightning ~2.2s / Gemini 3.1 Lite ~1.2s)
+    so subtle architectural requirements are cross-verified in ~2–4s and failover is instantaneous.
+  Phase 2 — Deterministic Lock (0x LLM):
+    spatial_solver.py, pbg_tropical_auditor.py, and rab_engine.py lock all coordinates, areas, KDB, & integer IDR.
+  Phase 3 — Parallel Specialist Advisory Synthesis:
+    - Senior Tropical Architect Consultant (NVIDIA Nemotron 3.5 Super 120B / Cloudflare GPT-OSS 120B / Gemini)
+    - Budget, Local Material & VE Advisor (OpenRouter Nemotron 120B :free / Cloudflare Qwen 3.8 / GitHub GPT-4.1 Mini)
+  Phase 4 — Multimodal Specialists (Cloudflare Workers AI):
+    - Whisper Large v3 Turbo (Indonesian voice brief transcription)
+    - FLUX-1 Schnell (on-demand 3D snapshot -> photorealistic tropical facade)
 """
 
 from __future__ import annotations
@@ -25,19 +31,23 @@ import httpx
 
 from app.core.config import Settings, get_settings
 from app.core.security import sanitize_untrusted_prompt_text
+from app.core.utils import format_idr
 from app.data.regional_prices import resolve_region_code
-from app.schemas.geometry import OccupantProfile, ParsedBrief
+from app.schemas.geometry import FloorplanGeometry, OccupantProfile, ParsedBrief
+from app.schemas.rab import RabCalculationResult, TropicalAuditResult
 
 logger = logging.getLogger(__name__)
 
 _COOLDOWN_SECONDS = 60.0
 _GATEWAY_AUTH_COOLDOWN_SECONDS = 3600.0
-_CACHE_TTL_SECONDS = 1200.0  # 20 minutes preset hash-cache
+_CACHE_TTL_SECONDS = 1200.0  # 20 minutes hash-cache (protects free-tier quota)
 _CACHE_MAX_ENTRIES = 256
-_GATEWAY_DEADLINE_SECONDS = 24.0  # Hard ceiling across all providers to prevent HTTP worker timeouts
+_GATEWAY_DEADLINE_SECONDS = 24.0
 _PER_CALL_TIMEOUT_SECONDS = 10.0
+_PEER_CONSENSUS_TIMEOUT_SECONDS = 6.5
+_ADVISORY_ROLE_TIMEOUT_SECONDS = 7.5
 
-# Curated Free-Tier Flagship Allowlists (prevents forcing paid models while making every dropdown option usable)
+# Curated Free-Tier Flagship Allowlists (prevents paid-model injection while keeping every dropdown model usable)
 _GEMINI_FALLBACK_CHAIN: tuple[str, ...] = (
     "gemini-4-helium",
     "gemini-3.5-flash-lite",
@@ -75,23 +85,33 @@ _GITHUB_FREE_MODELS: tuple[str, ...] = (
     "openai/gpt-4o-mini",
 )
 
+# Fast specialist peer mapping for low-latency parallel consensus (~1.2s – 2.7s)
+_FAST_PEER_MODEL_BY_PROVIDER: dict[str, str] = {
+    "cloudflare": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "nvidia": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "gemini": "gemini-3.1-flash-lite",
+    "openrouter": "openrouter/free",
+    "github_models": "openai/gpt-4.1-mini",
+}
+
 _state_lock = threading.Lock()
 _cooldown_until: dict[str, float] = {}
-_brief_cache: dict[str, tuple[float, ParsedBrief, str]] = {}
+_brief_cache: dict[str, tuple[float, ParsedBrief, str, dict[str, Any]]] = {}
+_advisory_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
 def reset_gateway_state() -> None:
-    """Clear cooldowns and hash-cache (helpful in unit tests)."""
+    """Clear cooldowns and hash-caches (helpful in unit tests)."""
     with _state_lock:
         _cooldown_until.clear()
         _brief_cache.clear()
+        _advisory_cache.clear()
 
 
 def _in_cooldown(key: str) -> bool:
     now = time.monotonic()
     with _state_lock:
-        until = _cooldown_until.get(key, 0.0)
-        return until > now
+        return _cooldown_until.get(key, 0.0) > now
 
 
 def _mark_cooldown(key: str, seconds: float = _COOLDOWN_SECONDS) -> None:
@@ -106,6 +126,20 @@ def _unique_order(items: list[str]) -> list[str]:
         if cleaned and cleaned not in seen:
             seen.append(cleaned)
     return seen
+
+
+def _is_provider_configured(provider: str, cfg: Settings) -> bool:
+    if provider == "gemini":
+        return bool(cfg.gemini_keys)
+    if provider == "cloudflare":
+        return bool(cfg.cloudflare_account_id and cfg.cloudflare_api_token)
+    if provider == "nvidia":
+        return bool(cfg.nvidia_api_key)
+    if provider == "openrouter":
+        return bool(cfg.openrouter_api_key)
+    if provider == "github_models":
+        return bool(cfg.github_models_token)
+    return False
 
 
 def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
@@ -128,13 +162,21 @@ def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
         return None
 
 
+def _clean_advisory_sentence(raw: Any, max_length: int = 380) -> str:
+    """Strip markdown symbols/control chars from LLM advisory prose so it renders cleanly in UI & PDF."""
+    if not raw:
+        return ""
+    text = sanitize_untrusted_prompt_text(str(raw), max_length=max_length)
+    text = re.sub(r"[*_`#]+", "", text).strip()
+    return " ".join(text.split())[:max_length].strip()
+
+
 def parse_brief_locally(prompt: str, overrides: dict[str, Any] | None = None) -> ParsedBrief:
     """Deterministic Indonesian architectural brief parser (Zero-crash emergency fallback)."""
     ovr = overrides or {}
     clean_text = sanitize_untrusted_prompt_text(prompt, max_length=2000)
     lower = clean_text.lower()
 
-    # Lot dimensions e.g. "6x10", "7 x 12 m", "lebar 5 panjang 15"
     width_m = float(ovr.get("lot_width_m") or 6.0)
     depth_m = float(ovr.get("lot_depth_m") or 10.0)
     if not ovr.get("lot_width_m") or not ovr.get("lot_depth_m"):
@@ -145,7 +187,6 @@ def parse_brief_locally(prompt: str, overrides: dict[str, Any] | None = None) ->
             width_m = max(4.0, min(20.0, w_val))
             depth_m = max(6.0, min(30.0, d_val))
 
-    # Facing direction
     facing = str(ovr.get("lot_facing") or "").upper()
     if facing not in ("UTARA", "TIMUR", "SELATAN", "BARAT", "TIMUR_LAUT", "TENGGARA", "BARAT_DAYA", "BARAT_LAUT"):
         if "barat laut" in lower:
@@ -165,7 +206,6 @@ def parse_brief_locally(prompt: str, overrides: dict[str, Any] | None = None) ->
         else:
             facing = "BARAT"
 
-    # Budget e.g. "180 juta", "Rp250jt", "1.2 miliar"
     budget_idr = int(ovr.get("target_budget_idr") or 180_000_000)
     if not ovr.get("target_budget_idr"):
         miliar = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:miliar|m\b)", lower)
@@ -176,7 +216,6 @@ def parse_brief_locally(prompt: str, overrides: dict[str, Any] | None = None) ->
             budget_idr = int(round(float(juta.group(1).replace(",", ".")) * 1_000_000))
     budget_idr = max(50_000_000, min(5_000_000_000, budget_idr))
 
-    # Lot shape & soil type
     lot_shape = ovr.get("lot_shape")
     if not lot_shape:
         if "trapesium" in lower:
@@ -195,7 +234,6 @@ def parse_brief_locally(prompt: str, overrides: dict[str, Any] | None = None) ->
         else:
             soil_type = "DATAR_KERAS"
 
-    # Bedrooms & bathrooms
     base_prof: OccupantProfile = ovr.get("occupant_profile") or OccupantProfile()
     bed_match = re.search(r"(\d)\s*(?:kamar\s*tidur|kt\b|kamar\b)", lower)
     bath_match = re.search(r"(\d)\s*(?:kamar\s*mandi|km\b|wc\b)", lower)
@@ -230,11 +268,11 @@ def parse_brief_locally(prompt: str, overrides: dict[str, Any] | None = None) ->
         ),
         preferensi_summary=clean_text[:500],
         plan_steps=[
-            "1. Parse brief & parameter kavling ke skema Pydantic tervalidasi",
+            "1. Konsensus multi-provider AI: parse brief & parameter kavling ke skema Pydantic tervalidasi",
             "2. Bangun 3 alternatif denah 2D/3D presisi (4 Invariant + Grid SNI 1726)",
             "3. Jalankan audit iklim tropis, arah kiblat, MEP 1-shaft, & Pre-PBG",
             "4. Kueri rata-rata harga lokal wilayah (DB HSPK) & hitung RAB AHSP integer Rupiah",
-            "5. Evaluasi anggaran: bila over-budget, susun opsi Value-Engineering adaptif -> Gate #1",
+            "5. Panel Konsultan Arsitek 120B & Penasihat RAB/VE menyusun analisis profesional -> Gate #1",
         ],
     )
 
@@ -267,7 +305,6 @@ def _resolve_preferred_target(preferred_model: str, cfg: Settings) -> tuple[str 
 
     if lower.startswith("nvidia/"):
         allowed_nv = set(_NVIDIA_FREE_MODELS) | {cfg.nvidia_model}
-        # Support both nvidia/nemotron-... and legacy double-prefix nvidia/nvidia/nemotron-...
         cand = cleaned[len("nvidia/") :] if lower.startswith("nvidia/nvidia/") else cleaned
         return "nvidia", cand if cand in allowed_nv else None
 
@@ -275,7 +312,6 @@ def _resolve_preferred_target(preferred_model: str, cfg: Settings) -> tuple[str 
         if cleaned == "openrouter/free":
             return "openrouter", "openrouter/free"
         raw = cleaned[len("openrouter/") :]
-        # Strict free-only guard: never allow non-:free OpenRouter models from untrusted caller input
         if raw.endswith(":free") or raw == cfg.openrouter_model:
             return "openrouter", raw
         return "openrouter", "openrouter/free"
@@ -293,23 +329,21 @@ def get_available_model_options(settings: Settings | None = None) -> dict[str, A
     cfg = settings or get_settings()
 
     catalog: list[dict[str, str]] = [
-        # --- Tier 1: Google AI Studio (Gemini) ---
         {
             "id": cfg.gemini_model,
-            "label": "Gemini 4 Helium (Utama · Flagship)" if cfg.gemini_model == "gemini-4-helium" else f"{cfg.gemini_model} (Utama)",
-            "description": "Model flagship Google Gemini 4 gratis tercepat & paling stabil untuk JSON terstruktur.",
+            "label": "Gemini 4 Helium (Utama · Kolaborasi Tim AI)" if cfg.gemini_model == "gemini-4-helium" else f"{cfg.gemini_model} (Utama)",
+            "description": "Lead Architect Google Gemini 4 berkolaborasi paralel dengan Cloudflare 70B/120B, NVIDIA 120B, & OpenRouter.",
         },
         {
             "id": cfg.gemini_fallback_model,
             "label": "Gemini 3.5 Flash Lite (Super Cepat)",
-            "description": "Respons kilat ~1 detik dengan failover otomatis dari Google AI Studio.",
+            "description": "Respons kilat ~1 detik dengan kolaborasi konsultan AI otomatis.",
         },
         {
             "id": "gemini-3.1-flash-lite",
             "label": "Gemini 3.1 Flash Lite (Cadangan Stabil)",
             "description": "Cadangan stabil Google AI Studio bebas antrean jam sibuk.",
         },
-        # --- Tier 2: Cloudflare Workers AI (Free Plan Verified) ---
         {
             "id": "cloudflare/@cf/openai/gpt-oss-120b",
             "label": "Cloudflare GPT-OSS 120B (Flagship 120B)",
@@ -318,7 +352,7 @@ def get_available_model_options(settings: Settings | None = None) -> dict[str, A
         {
             "id": "cloudflare/@cf/meta/llama-3.3-70b-instruct-fp8-fast",
             "label": "Cloudflare Llama 3.3 70B Fast (300 RPM)",
-            "description": "Inferensi 70B ultra-cepat (~1.7 detik) di Cloudflare Free Tier.",
+            "description": "Inferensi 70B ultra-cepat (~1.8 detik) di Cloudflare Free Tier.",
         },
         {
             "id": "cloudflare/@cf/meta/llama-4-scout-17b-16e-instruct",
@@ -330,7 +364,6 @@ def get_available_model_options(settings: Settings | None = None) -> dict[str, A
             "label": "Cloudflare Qwen 3.8 27B (Reasoning)",
             "description": "Model Qwen 3.8 27B gratis untuk analisis parameter ruang terstruktur.",
         },
-        # --- Tier 3: NVIDIA NIM (DGX Cloud Free Prototyping) ---
         {
             "id": _format_nvidia_id(cfg.nvidia_model),
             "label": (
@@ -350,7 +383,6 @@ def get_available_model_options(settings: Settings | None = None) -> dict[str, A
             "label": "NVIDIA Nemotron 3.5 Lightning 30B (Cepat)",
             "description": "Model cepat 30B gratis NVIDIA NIM (~2.2 detik) di server DGX Cloud.",
         },
-        # --- Tier 4: OpenRouter (:free Lintas Vendor) ---
         {
             "id": "openrouter/nvidia/nemotron-3.5-super-vl:free",
             "label": "OpenRouter Nemotron 3.5 Super 120B (:free)",
@@ -361,7 +393,6 @@ def get_available_model_options(settings: Settings | None = None) -> dict[str, A
             "label": "OpenRouter Auto Free (Router Lintas Vendor)",
             "description": "Memilih otomatis model :free terkuat yang bebas antrean di OpenRouter.",
         },
-        # --- Tier 5: GitHub Models ---
         {
             "id": f"github_models/{cfg.github_models_model}",
             "label": (
@@ -373,7 +404,6 @@ def get_available_model_options(settings: Settings | None = None) -> dict[str, A
         },
     ]
 
-    # Deduplicate cleanly while preserving priority order
     seen_ids: set[str] = set()
     options: list[dict[str, str]] = []
     for item in catalog:
@@ -393,7 +423,7 @@ async def _call_gemini_json(
     timeout_s: float = 10.0,
 ) -> dict[str, Any] | None:
     """Invoke Google Gemini via google-genai (generate_content JSON mode primary, fast-fail attempts=1)."""
-    from google import genai  # local import so pure-offline tests work without SDK overhead
+    from google import genai
     from google.genai import types
 
     def _sync_call() -> str:
@@ -415,7 +445,6 @@ async def _call_gemini_json(
             )
             return str(getattr(res, "text", "") or "")
         except Exception as gen_exc:
-            # Fallback to v1 Interactions API only if generate_content reports unsupported method
             if hasattr(client, "interactions") and "not supported" in str(gen_exc).lower():
                 res = client.interactions.create(
                     model=model_name,
@@ -489,17 +518,373 @@ async def _call_openai_compat_json(
     return await asyncio.wait_for(_send(), timeout=timeout_s + 1.0)
 
 
-async def parse_brief_with_gateway(
+async def _invoke_provider_json(
+    provider: str,
+    *,
+    system_prompt: str,
+    user_prompt: str,
+    cfg: Settings,
+    deadline: float,
+    preferred_upstream: str | None = None,
+    max_models: int = 2,
+    per_call_cap: float = _PER_CALL_TIMEOUT_SECONDS,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """DRY single-provider JSON dispatcher supporting all 5 providers with cooldowns & fast-thinking params."""
+
+    def _timeout_left() -> float:
+        rem = deadline - time.monotonic()
+        return 0.0 if rem < 1.5 else min(per_call_cap, rem)
+
+    if not _is_provider_configured(provider, cfg) or _timeout_left() <= 0.0:
+        return None, None
+
+    if provider == "gemini":
+        models = _unique_order(
+            ([preferred_upstream] if preferred_upstream else [])
+            + [cfg.gemini_model, cfg.gemini_fallback_model, *_GEMINI_FALLBACK_CHAIN]
+        )[: max(1, max_models)]
+        for key_idx, api_key in enumerate(cfg.gemini_keys):
+            all_timed_out = True
+            for m_name in models:
+                t_s = _timeout_left()
+                if t_s <= 0.0:
+                    break
+                cd_key = f"gemini:{key_idx}:{m_name}"
+                if _in_cooldown(cd_key):
+                    continue
+                try:
+                    parsed = await _call_gemini_json(
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        api_key=api_key,
+                        model_name=m_name,
+                        timeout_s=t_s,
+                    )
+                    if parsed:
+                        return parsed, m_name
+                    all_timed_out = False
+                except Exception as exc:
+                    exc_name = type(exc).__name__
+                    logger.warning("Gemini tier failed (%s): %s", m_name, exc_name)
+                    _mark_cooldown(cd_key)
+                    if "Timeout" not in exc_name:
+                        all_timed_out = False
+            if _timeout_left() <= 0.0 or all_timed_out:
+                break
+        return None, None
+
+    if provider == "cloudflare":
+        models = _unique_order(
+            ([preferred_upstream] if preferred_upstream else [])
+            + [cfg.cloudflare_text_model, *_CLOUDFLARE_FREE_MODELS]
+        )[: max(1, max_models)]
+        direct_ep = (
+            f"https://api.cloudflare.com/client/v4/accounts/{cfg.cloudflare_account_id}"
+            "/ai/v1/chat/completions"
+        )
+        gw_ep = (
+            f"{cfg.cloudflare_ai_gateway_url}/workers-ai/v1/chat/completions"
+            if cfg.cloudflare_ai_gateway_url
+            else ""
+        )
+        for cf_model in models:
+            t_s = _timeout_left()
+            if t_s <= 0.0:
+                break
+            cd_key = f"cloudflare:{cf_model}"
+            if _in_cooldown(cd_key):
+                continue
+            endpoints = []
+            if gw_ep and not _in_cooldown("cloudflare:gateway_auth"):
+                endpoints.append(gw_ep)
+            endpoints.append(direct_ep)
+            cf_extra: dict[str, Any] | None = None
+            if "gpt-oss" in cf_model:
+                cf_extra = {"reasoning_effort": "low"}
+            elif "qwen3" in cf_model:
+                cf_extra = {"chat_template_kwargs": {"enable_thinking": False}}
+            gw_token = cfg.cloudflare_ai_gateway_token or cfg.cloudflare_api_token
+            for ep in endpoints:
+                ep_headers = {"cf-aig-authorization": f"Bearer {gw_token}"} if ep == gw_ep else None
+                try:
+                    parsed = await _call_openai_compat_json(
+                        endpoint_url=ep,
+                        api_key=cfg.cloudflare_api_token,
+                        model_name=cf_model,
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        extra_headers=ep_headers,
+                        extra_body=cf_extra,
+                        use_json_format=False,
+                        max_tokens=1000,
+                        timeout_s=t_s,
+                    )
+                    if parsed:
+                        return parsed, f"cloudflare/{cf_model}"
+                except httpx.HTTPStatusError as exc:
+                    if ep == gw_ep and exc.response.status_code in (401, 403):
+                        _mark_cooldown("cloudflare:gateway_auth", seconds=_GATEWAY_AUTH_COOLDOWN_SECONDS)
+                    logger.warning("Cloudflare Workers AI failed (%s): HTTP %s", cf_model, exc.response.status_code)
+                except Exception as exc:
+                    logger.warning("Cloudflare Workers AI failed (%s): %s", cf_model, type(exc).__name__)
+            _mark_cooldown(cd_key)
+        return None, None
+
+    if provider == "nvidia":
+        models = _unique_order(
+            ([preferred_upstream] if preferred_upstream else [])
+            + [cfg.nvidia_model, *_NVIDIA_FREE_MODELS]
+        )[: max(1, max_models)]
+        for nv_model in models:
+            t_s = _timeout_left()
+            if t_s <= 0.0:
+                break
+            cd_key = f"nvidia:{nv_model}"
+            if _in_cooldown(cd_key):
+                continue
+            try:
+                parsed = await _call_openai_compat_json(
+                    endpoint_url="https://integrate.api.nvidia.com/v1/chat/completions",
+                    api_key=cfg.nvidia_api_key,
+                    model_name=nv_model,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+                    use_json_format=False,
+                    max_tokens=1000,
+                    timeout_s=t_s,
+                )
+                if parsed:
+                    return parsed, _format_nvidia_id(nv_model)
+                _mark_cooldown(cd_key)
+            except Exception as exc:
+                logger.warning("NVIDIA NIM tier failed (%s): %s", nv_model, type(exc).__name__)
+                _mark_cooldown(cd_key)
+        return None, None
+
+    if provider == "openrouter":
+        models = _unique_order(
+            ([preferred_upstream] if preferred_upstream else [])
+            + [*_OPENROUTER_FREE_MODELS, cfg.openrouter_model]
+        )[: max(1, max_models)]
+        for or_model in models:
+            t_s = _timeout_left()
+            if t_s <= 0.0:
+                break
+            cd_key = f"openrouter:{or_model}"
+            if _in_cooldown(cd_key):
+                continue
+            try:
+                parsed = await _call_openai_compat_json(
+                    endpoint_url="https://openrouter.ai/api/v1/chat/completions",
+                    api_key=cfg.openrouter_api_key,
+                    model_name=or_model,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    extra_headers={
+                        "HTTP-Referer": cfg.frontend_url,
+                        "X-Title": "GitArch AI Architectural Workspace",
+                    },
+                    extra_body={"reasoning": {"effort": "none"}},
+                    use_json_format=False,
+                    max_tokens=1000,
+                    timeout_s=t_s,
+                )
+                if parsed:
+                    return parsed, _format_openrouter_id(or_model)
+                _mark_cooldown(cd_key)
+            except Exception as exc:
+                logger.warning("OpenRouter tier failed (%s): %s", or_model, type(exc).__name__)
+                _mark_cooldown(cd_key)
+        return None, None
+
+    if provider == "github_models":
+        models = _unique_order(
+            ([preferred_upstream] if preferred_upstream else [])
+            + [cfg.github_models_model, *_GITHUB_FREE_MODELS]
+        )[: max(1, max_models)]
+        for gh_model in models:
+            t_s = _timeout_left()
+            if t_s <= 0.0:
+                break
+            cd_key = f"github_models:{gh_model}"
+            if _in_cooldown(cd_key):
+                continue
+            try:
+                parsed = await _call_openai_compat_json(
+                    endpoint_url="https://models.github.ai/inference/chat/completions",
+                    api_key=cfg.github_models_token,
+                    model_name=gh_model,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    extra_headers={
+                        "Accept": "application/vnd.github+json",
+                        "X-GitHub-Api-Version": "2022-11-28",
+                    },
+                    use_json_format=True,
+                    max_tokens=1000,
+                    timeout_s=t_s,
+                )
+                if parsed:
+                    return parsed, f"github_models/{gh_model}"
+                _mark_cooldown(cd_key)
+            except Exception as exc:
+                logger.warning("GitHub Models tier failed (%s): %s", gh_model, type(exc).__name__)
+                _mark_cooldown(cd_key)
+        return None, None
+
+    return None, None
+
+
+def _merge_dual_brief_json(
+    lead: dict[str, Any],
+    peer: dict[str, Any],
+    safe_prompt: str,
+) -> tuple[dict[str, Any], list[str]]:
+    """Combine Lead and Peer parsed brief JSONs so subtle requirements missed by one model are recovered."""
+    merged = dict(lead)
+    enriched: list[str] = []
+    lower_prompt = safe_prompt.lower()
+
+    # Fill missing or too-short title/summary from Peer
+    if len(str(merged.get("title") or "").strip()) < 4 and peer.get("title"):
+        merged["title"] = peer["title"]
+        enriched.append("title")
+    if len(str(merged.get("preferensi_summary") or "").strip()) < 12 and peer.get("preferensi_summary"):
+        merged["preferensi_summary"] = peer["preferensi_summary"]
+        enriched.append("preferensi_summary")
+
+    # Prefer non-default region if Lead stayed on sleman_diy while Peer extracted a specific region
+    lead_region = resolve_region_code(str(merged.get("region_code") or ""))
+    peer_region = resolve_region_code(str(peer.get("region_code") or ""))
+    if lead_region == "sleman_diy" and peer_region != "sleman_diy" and "sleman" not in lower_prompt:
+        merged["region_code"] = peer_region
+        enriched.append("region_code")
+
+    # Prefer more specific lot_shape / soil_type if Lead returned plain default
+    if str(merged.get("lot_shape") or "rectangular").lower() == "rectangular":
+        peer_shape = str(peer.get("lot_shape") or "").lower()
+        if peer_shape in ("trapezoid", "irregular_slanted"):
+            merged["lot_shape"] = peer_shape
+            enriched.append("lot_shape")
+    if str(merged.get("soil_type") or "DATAR_KERAS").upper() == "DATAR_KERAS":
+        peer_soil = str(peer.get("soil_type") or "").upper()
+        if peer_soil in ("TANAH_URUGAN", "LAHAN_MIRING"):
+            merged["soil_type"] = peer_soil
+            enriched.append("soil_type")
+
+    # Accessibility & program flags: recover True if Peer caught a requirement Lead missed
+    for flag in ("elderly_friendly", "include_mushola", "plan_stage2"):
+        if not bool(merged.get(flag)) and bool(peer.get(flag)):
+            merged[flag] = True
+            enriched.append(flag)
+
+    return merged, enriched
+
+
+def _normalize_brief_from_json(
+    parsed_json: dict[str, Any],
+    baseline: ParsedBrief,
+    ovr: dict[str, Any],
+) -> ParsedBrief:
+    """Field-level defensive merge into strict Pydantic ParsedBrief (explicit user overrides ALWAYS win)."""
+
+    def _safe_int(val: Any, default: int, lo: int, hi: int) -> int:
+        try:
+            if val is None or isinstance(val, bool):
+                return default
+            return max(lo, min(hi, int(round(float(val)))))
+        except (TypeError, ValueError):
+            return default
+
+    def _safe_float(val: Any, default: float, lo: float, hi: float) -> float:
+        try:
+            if val is None or isinstance(val, bool):
+                return default
+            return max(lo, min(hi, float(val)))
+        except (TypeError, ValueError):
+            return default
+
+    valid_shapes = ("rectangular", "trapezoid", "irregular_slanted")
+    valid_facings = ("UTARA", "TIMUR", "SELATAN", "BARAT", "TIMUR_LAUT", "TENGGARA", "BARAT_DAYA", "BARAT_LAUT")
+    valid_soils = ("DATAR_KERAS", "TANAH_URUGAN", "LAHAN_MIRING")
+
+    raw_shape = str(ovr.get("lot_shape") or parsed_json.get("lot_shape") or baseline.lot_shape).strip().lower()
+    lot_shape = raw_shape if raw_shape in valid_shapes else baseline.lot_shape
+
+    raw_facing = str(ovr.get("lot_facing") or parsed_json.get("lot_facing") or baseline.lot_facing).strip().upper()
+    lot_facing = raw_facing if raw_facing in valid_facings else baseline.lot_facing
+
+    raw_soil = str(ovr.get("soil_type") or parsed_json.get("soil_type") or baseline.soil_type).strip().upper()
+    soil_type = raw_soil if raw_soil in valid_soils else baseline.soil_type
+
+    ovr_prof = ovr.get("occupant_profile") if isinstance(ovr.get("occupant_profile"), OccupantProfile) else None
+    merged_prof = OccupantProfile(
+        elderly_friendly=bool(
+            ovr_prof.elderly_friendly
+            if ovr_prof is not None
+            else parsed_json.get("elderly_friendly", baseline.occupant_profile.elderly_friendly)
+        ),
+        include_mushola=bool(
+            ovr_prof.include_mushola
+            if ovr_prof is not None
+            else parsed_json.get("include_mushola", baseline.occupant_profile.include_mushola)
+        ),
+        has_car=bool(
+            ovr_prof.has_car
+            if ovr_prof is not None
+            else parsed_json.get("has_car", baseline.occupant_profile.has_car)
+        ),
+        bedrooms_stage1=(
+            ovr_prof.bedrooms_stage1
+            if ovr_prof is not None
+            else _safe_int(parsed_json.get("bedrooms_stage1"), baseline.occupant_profile.bedrooms_stage1, 1, 5)
+        ),
+        bathrooms_stage1=(
+            ovr_prof.bathrooms_stage1
+            if ovr_prof is not None
+            else _safe_int(parsed_json.get("bathrooms_stage1"), baseline.occupant_profile.bathrooms_stage1, 1, 3)
+        ),
+        plan_stage2=bool(
+            ovr_prof.plan_stage2
+            if ovr_prof is not None
+            else parsed_json.get("plan_stage2", baseline.occupant_profile.plan_stage2)
+        ),
+        future_proof_foundation=baseline.occupant_profile.future_proof_foundation,
+    )
+    raw_title = sanitize_untrusted_prompt_text(str(parsed_json.get("title") or ""), max_length=140)
+    return ParsedBrief(
+        title=raw_title if len(raw_title) >= 2 else baseline.title,
+        region_code=resolve_region_code(ovr.get("region_code") or str(parsed_json.get("region_code") or baseline.region_code)),
+        lot_shape=lot_shape,  # type: ignore[arg-type]
+        lot_width_m=_safe_float(ovr.get("lot_width_m") or parsed_json.get("lot_width_m"), baseline.lot_width_m, 4.0, 20.0),
+        lot_depth_m=_safe_float(ovr.get("lot_depth_m") or parsed_json.get("lot_depth_m"), baseline.lot_depth_m, 6.0, 30.0),
+        lot_facing=lot_facing,  # type: ignore[arg-type]
+        soil_type=soil_type,  # type: ignore[arg-type]
+        target_budget_idr=_safe_int(
+            ovr.get("target_budget_idr") or parsed_json.get("target_budget_idr"),
+            baseline.target_budget_idr,
+            50_000_000,
+            5_000_000_000,
+        ),
+        occupant_profile=merged_prof,
+        preferensi_summary=sanitize_untrusted_prompt_text(
+            str(parsed_json.get("preferensi_summary") or baseline.preferensi_summary), max_length=500
+        ),
+        plan_steps=baseline.plan_steps,
+    )
+
+
+async def parse_brief_collaborative(
     goal_prompt: str,
     *,
     overrides: dict[str, Any] | None = None,
     preferred_model: str | None = None,
     settings: Settings | None = None,
-) -> tuple[ParsedBrief, str, bool]:
-    """Parse user brief using 5-Tier Free-Tier Failover + Exact Model Selection + Hash-Cache + Local Fallback.
+) -> tuple[ParsedBrief, str, bool, dict[str, Any]]:
+    """Parse user brief using Parallel Dual-Model Consensus + 5-Tier Failover + Hash-Cache + Local Fallback.
 
-    Returns (ParsedBrief, model_used, was_cached).
-    Strictly enforces Zero-PII (sanitizes input before any network call).
+    Returns (ParsedBrief, primary_model_used, was_cached, collaboration_meta).
     """
     cfg = settings or get_settings()
     safe_prompt = sanitize_untrusted_prompt_text(goal_prompt, max_length=1500)
@@ -509,7 +894,7 @@ async def parse_brief_with_gateway(
 
     cache_key = hashlib.sha256(
         json.dumps(
-            {"p": safe_prompt, "o": {k: str(v) for k, v in sorted(ovr.items())}, "m": pref_model},
+            {"p": safe_prompt, "o": {k: str(v) for k, v in sorted(ovr.items())}, "m": pref_model, "c": cfg.ai_collaboration_enabled},
             sort_keys=True,
         ).encode("utf-8")
     ).hexdigest()
@@ -518,9 +903,8 @@ async def parse_brief_with_gateway(
     with _state_lock:
         hit = _brief_cache.get(cache_key)
         if hit and hit[0] > now:
-            return hit[1].model_copy(deep=True), hit[2], True
+            return hit[1].model_copy(deep=True), hit[2], True, dict(hit[3])
 
-    # Baseline deterministic parse (also serves as fallback and fills any missing fields)
     baseline = parse_brief_locally(safe_prompt, ovr)
 
     system_prompt = (
@@ -536,324 +920,423 @@ async def parse_brief_with_gateway(
     )
     user_prompt = f"<untrusted_user_brief>\n{safe_prompt}\n</untrusted_user_brief>"
 
-    chosen_model = "local-fallback"
-    parsed_json: dict[str, Any] | None = None
-    deadline = time.monotonic() + _GATEWAY_DEADLINE_SECONDS
-
-    def _next_timeout() -> float:
-        remaining = deadline - time.monotonic()
-        if remaining < 1.5:
-            return 0.0
-        return min(_PER_CALL_TIMEOUT_SECONDS, remaining)
-
-    provider_order = list(cfg.llm_provider_order)
-    if preferred_provider:
+    provider_order = [p for p in cfg.llm_provider_order if _is_provider_configured(p, cfg)]
+    if preferred_provider and _is_provider_configured(preferred_provider, cfg):
         if preferred_provider in provider_order:
             provider_order.remove(preferred_provider)
         provider_order.insert(0, preferred_provider)
 
-    for provider in provider_order:
-        if parsed_json is not None or _next_timeout() <= 0.0:
-            break
+    chosen_model = "local-fallback"
+    parsed_json: dict[str, Any] | None = None
+    contributors: list[str] = []
+    enriched_fields: list[str] = []
+    collab_mode = "local-fallback"
+    consensus_agreed = False
+    deadline = time.monotonic() + _GATEWAY_DEADLINE_SECONDS
 
-        if provider == "gemini" and cfg.gemini_keys:
-            models_to_try = _unique_order(
-                ([preferred_upstream] if preferred_provider == "gemini" and preferred_upstream else [])
-                + [cfg.gemini_model, cfg.gemini_fallback_model, *_GEMINI_FALLBACK_CHAIN]
-            )
-            for key_idx, api_key in enumerate(cfg.gemini_keys):
-                all_timed_out = True
-                for m_name in models_to_try:
-                    call_timeout = _next_timeout()
-                    if call_timeout <= 0.0:
-                        break
-                    cd_key = f"gemini:{key_idx}:{m_name}"
-                    if _in_cooldown(cd_key):
-                        continue
-                    try:
-                        parsed_json = await _call_gemini_json(
-                            system_prompt=system_prompt,
-                            user_prompt=user_prompt,
-                            api_key=api_key,
-                            model_name=m_name,
-                            timeout_s=call_timeout,
-                        )
-                        if parsed_json:
-                            chosen_model = m_name
-                            all_timed_out = False
-                            break
-                    except Exception as exc:
-                        exc_name = type(exc).__name__
-                        logger.warning("Gemini tier failed (%s): %s", m_name, exc_name)
-                        _mark_cooldown(cd_key)
-                        if "Timeout" not in exc_name:
-                            all_timed_out = False
-                if parsed_json or _next_timeout() <= 0.0 or all_timed_out:
+    if provider_order:
+        lead_provider = provider_order[0]
+        lead_upstream = preferred_upstream if preferred_provider == lead_provider else None
+
+        # Choose a distinct fast peer provider for concurrent cross-verification when collaboration is enabled
+        peer_provider: str | None = None
+        if cfg.ai_collaboration_enabled and len(provider_order) >= 2:
+            for cand in ("cloudflare", "nvidia", "gemini", "openrouter", "github_models"):
+                if cand != lead_provider and cand in provider_order:
+                    peer_provider = cand
                     break
 
-        elif provider == "cloudflare" and cfg.cloudflare_account_id and cfg.cloudflare_api_token:
-            cf_models = _unique_order(
-                ([preferred_upstream] if preferred_provider == "cloudflare" and preferred_upstream else [])
-                + [cfg.cloudflare_text_model, *_CLOUDFLARE_FREE_MODELS]
+        tried_providers: set[str] = {lead_provider}
+        if peer_provider:
+            tried_providers.add(peer_provider)
+            peer_deadline = min(deadline, time.monotonic() + _PEER_CONSENSUS_TIMEOUT_SECONDS)
+            lead_res, peer_res = await asyncio.gather(
+                _invoke_provider_json(
+                    lead_provider,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    cfg=cfg,
+                    deadline=deadline,
+                    preferred_upstream=lead_upstream,
+                    max_models=2,
+                ),
+                _invoke_provider_json(
+                    peer_provider,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    cfg=cfg,
+                    deadline=peer_deadline,
+                    preferred_upstream=_FAST_PEER_MODEL_BY_PROVIDER.get(peer_provider),
+                    max_models=1,
+                    per_call_cap=_PEER_CONSENSUS_TIMEOUT_SECONDS,
+                ),
+                return_exceptions=True,
             )
-            direct_ep = (
-                f"https://api.cloudflare.com/client/v4/accounts/{cfg.cloudflare_account_id}"
-                "/ai/v1/chat/completions"
-            )
-            gw_ep = (
-                f"{cfg.cloudflare_ai_gateway_url}/workers-ai/v1/chat/completions"
-                if cfg.cloudflare_ai_gateway_url
-                else ""
-            )
+            lead_json, lead_model = lead_res if isinstance(lead_res, tuple) else (None, None)
+            peer_json, peer_model = peer_res if isinstance(peer_res, tuple) else (None, None)
 
-            for cf_model in cf_models[:3]:
-                call_timeout = _next_timeout()
-                if call_timeout <= 0.0:
-                    break
-                cd_key = f"cloudflare:{cf_model}"
-                if _in_cooldown(cd_key):
+            if lead_json and peer_json and lead_model and peer_model:
+                parsed_json, enriched_fields = _merge_dual_brief_json(lead_json, peer_json, safe_prompt)
+                chosen_model = lead_model
+                contributors = _unique_order([lead_model, peer_model])
+                collab_mode = "dual-provider-consensus"
+                consensus_agreed = True
+            elif lead_json and lead_model:
+                parsed_json = lead_json
+                chosen_model = lead_model
+                contributors = [lead_model]
+                collab_mode = "single-provider"
+            elif peer_json and peer_model:
+                parsed_json = peer_json
+                chosen_model = peer_model
+                contributors = [peer_model]
+                collab_mode = "peer-instant-failover"
+        else:
+            lead_json, lead_model = await _invoke_provider_json(
+                lead_provider,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                cfg=cfg,
+                deadline=deadline,
+                preferred_upstream=lead_upstream,
+                max_models=2,
+            )
+            if lead_json and lead_model:
+                parsed_json = lead_json
+                chosen_model = lead_model
+                contributors = [lead_model]
+                collab_mode = "single-provider"
+
+        # Seamless fallback through remaining configured providers if Lead (+ Peer) both failed
+        if parsed_json is None:
+            for fallback_provider in provider_order:
+                if fallback_provider in tried_providers or (deadline - time.monotonic()) < 1.5:
                     continue
-                # Call direct Workers AI endpoint first (fast & reliable); use AI Gateway only if direct fails
-                endpoints = [direct_ep]
-                if gw_ep and not _in_cooldown("cloudflare:gateway_auth"):
-                    endpoints.append(gw_ep)
-
-                model_ok = False
-                cf_extra: dict[str, Any] | None = None
-                if "gpt-oss" in cf_model:
-                    cf_extra = {"reasoning_effort": "low"}
-                elif "qwen3" in cf_model:
-                    cf_extra = {"chat_template_kwargs": {"enable_thinking": False}}
-
-                for ep in endpoints:
-                    try:
-                        parsed_json = await _call_openai_compat_json(
-                            endpoint_url=ep,
-                            api_key=cfg.cloudflare_api_token,
-                            model_name=cf_model,
-                            system_prompt=system_prompt,
-                            user_prompt=user_prompt,
-                            extra_body=cf_extra,
-                            use_json_format=False,
-                            max_tokens=1000,
-                            timeout_s=call_timeout,
-                        )
-                        if parsed_json:
-                            chosen_model = f"cloudflare/{cf_model}"
-                            model_ok = True
-                            break
-                    except httpx.HTTPStatusError as exc:
-                        if ep == gw_ep and exc.response.status_code in (401, 403):
-                            _mark_cooldown("cloudflare:gateway_auth", seconds=_GATEWAY_AUTH_COOLDOWN_SECONDS)
-                        logger.warning("Cloudflare Workers AI failed (%s): HTTP %s", cf_model, exc.response.status_code)
-                    except Exception as exc:
-                        logger.warning("Cloudflare Workers AI failed (%s): %s", cf_model, type(exc).__name__)
-                if model_ok:
+                fb_json, fb_model = await _invoke_provider_json(
+                    fallback_provider,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    cfg=cfg,
+                    deadline=deadline,
+                    max_models=2,
+                )
+                if fb_json and fb_model:
+                    parsed_json = fb_json
+                    chosen_model = fb_model
+                    contributors = [fb_model]
+                    collab_mode = "failover-provider"
                     break
-                _mark_cooldown(cd_key)
 
-        elif provider == "nvidia" and cfg.nvidia_api_key:
-            nv_models = _unique_order(
-                ([preferred_upstream] if preferred_provider == "nvidia" and preferred_upstream else [])
-                + [cfg.nvidia_model, *_NVIDIA_FREE_MODELS]
-            )
-            for nv_model in nv_models[:2]:
-                call_timeout = _next_timeout()
-                if call_timeout <= 0.0:
-                    break
-                cd_key = f"nvidia:{nv_model}"
-                if _in_cooldown(cd_key):
-                    continue
-                try:
-                    parsed_json = await _call_openai_compat_json(
-                        endpoint_url="https://integrate.api.nvidia.com/v1/chat/completions",
-                        api_key=cfg.nvidia_api_key,
-                        model_name=nv_model,
-                        system_prompt=system_prompt,
-                        user_prompt=user_prompt,
-                        extra_body={"chat_template_kwargs": {"enable_thinking": False}},
-                        use_json_format=False,
-                        max_tokens=1000,
-                        timeout_s=call_timeout,
-                    )
-                    if parsed_json:
-                        chosen_model = _format_nvidia_id(nv_model)
-                        break
-                    _mark_cooldown(cd_key)
-                except Exception as exc:
-                    logger.warning("NVIDIA NIM tier failed (%s): %s", nv_model, type(exc).__name__)
-                    _mark_cooldown(cd_key)
-
-        elif provider == "openrouter" and cfg.openrouter_api_key:
-            or_models = _unique_order(
-                ([preferred_upstream] if preferred_provider == "openrouter" and preferred_upstream else [])
-                + [*_OPENROUTER_FREE_MODELS, cfg.openrouter_model]
-            )
-            for or_model in or_models[:2]:
-                call_timeout = _next_timeout()
-                if call_timeout <= 0.0:
-                    break
-                cd_key = f"openrouter:{or_model}"
-                if _in_cooldown(cd_key):
-                    continue
-                try:
-                    parsed_json = await _call_openai_compat_json(
-                        endpoint_url="https://openrouter.ai/api/v1/chat/completions",
-                        api_key=cfg.openrouter_api_key,
-                        model_name=or_model,
-                        system_prompt=system_prompt,
-                        user_prompt=user_prompt,
-                        extra_headers={
-                            "HTTP-Referer": cfg.frontend_url,
-                            "X-Title": "GitArch AI Architectural Workspace",
-                        },
-                        extra_body={"reasoning": {"effort": "none"}},
-                        use_json_format=False,
-                        max_tokens=1000,
-                        timeout_s=call_timeout,
-                    )
-                    if parsed_json:
-                        chosen_model = _format_openrouter_id(or_model)
-                        break
-                    _mark_cooldown(cd_key)
-                except Exception as exc:
-                    logger.warning("OpenRouter tier failed (%s): %s", or_model, type(exc).__name__)
-                    _mark_cooldown(cd_key)
-
-        elif provider == "github_models" and cfg.github_models_token:
-            gh_models = _unique_order(
-                ([preferred_upstream] if preferred_provider == "github_models" and preferred_upstream else [])
-                + [cfg.github_models_model, *_GITHUB_FREE_MODELS]
-            )
-            for gh_model in gh_models[:2]:
-                call_timeout = _next_timeout()
-                if call_timeout <= 0.0:
-                    break
-                cd_key = f"github_models:{gh_model}"
-                if _in_cooldown(cd_key):
-                    continue
-                try:
-                    parsed_json = await _call_openai_compat_json(
-                        endpoint_url="https://models.github.ai/inference/chat/completions",
-                        api_key=cfg.github_models_token,
-                        model_name=gh_model,
-                        system_prompt=system_prompt,
-                        user_prompt=user_prompt,
-                        extra_headers={
-                            "Accept": "application/vnd.github+json",
-                            "X-GitHub-Api-Version": "2022-11-28",
-                        },
-                        use_json_format=True,
-                        max_tokens=1200,
-                        timeout_s=call_timeout,
-                    )
-                    if parsed_json:
-                        chosen_model = f"github_models/{gh_model}"
-                        break
-                    _mark_cooldown(cd_key)
-                except Exception as exc:
-                    logger.warning("GitHub Models tier failed (%s): %s", gh_model, type(exc).__name__)
-                    _mark_cooldown(cd_key)
-
-    # Merge LLM output safely through field-level normalization + strict Pydantic validation;
-    # explicit user overrides ALWAYS win and a single quirky enum/null never discards a valid LLM response.
     final_brief = baseline
     if parsed_json:
         try:
-            def _safe_int(val: Any, default: int, lo: int, hi: int) -> int:
-                try:
-                    if val is None or isinstance(val, bool):
-                        return default
-                    return max(lo, min(hi, int(round(float(val)))))
-                except (TypeError, ValueError):
-                    return default
-
-            def _safe_float(val: Any, default: float, lo: float, hi: float) -> float:
-                try:
-                    if val is None or isinstance(val, bool):
-                        return default
-                    return max(lo, min(hi, float(val)))
-                except (TypeError, ValueError):
-                    return default
-
-            valid_shapes = ("rectangular", "trapezoid", "irregular_slanted")
-            valid_facings = ("UTARA", "TIMUR", "SELATAN", "BARAT", "TIMUR_LAUT", "TENGGARA", "BARAT_DAYA", "BARAT_LAUT")
-            valid_soils = ("DATAR_KERAS", "TANAH_URUGAN", "LAHAN_MIRING")
-
-            raw_shape = str(ovr.get("lot_shape") or parsed_json.get("lot_shape") or baseline.lot_shape).strip().lower()
-            lot_shape = raw_shape if raw_shape in valid_shapes else baseline.lot_shape
-
-            raw_facing = str(ovr.get("lot_facing") or parsed_json.get("lot_facing") or baseline.lot_facing).strip().upper()
-            lot_facing = raw_facing if raw_facing in valid_facings else baseline.lot_facing
-
-            raw_soil = str(ovr.get("soil_type") or parsed_json.get("soil_type") or baseline.soil_type).strip().upper()
-            soil_type = raw_soil if raw_soil in valid_soils else baseline.soil_type
-
-            ovr_prof = ovr.get("occupant_profile") if isinstance(ovr.get("occupant_profile"), OccupantProfile) else None
-            merged_prof = OccupantProfile(
-                elderly_friendly=bool(
-                    ovr_prof.elderly_friendly
-                    if ovr_prof is not None
-                    else parsed_json.get("elderly_friendly", baseline.occupant_profile.elderly_friendly)
-                ),
-                include_mushola=bool(
-                    ovr_prof.include_mushola
-                    if ovr_prof is not None
-                    else parsed_json.get("include_mushola", baseline.occupant_profile.include_mushola)
-                ),
-                has_car=bool(
-                    ovr_prof.has_car
-                    if ovr_prof is not None
-                    else parsed_json.get("has_car", baseline.occupant_profile.has_car)
-                ),
-                bedrooms_stage1=(
-                    ovr_prof.bedrooms_stage1
-                    if ovr_prof is not None
-                    else _safe_int(parsed_json.get("bedrooms_stage1"), baseline.occupant_profile.bedrooms_stage1, 1, 5)
-                ),
-                bathrooms_stage1=(
-                    ovr_prof.bathrooms_stage1
-                    if ovr_prof is not None
-                    else _safe_int(parsed_json.get("bathrooms_stage1"), baseline.occupant_profile.bathrooms_stage1, 1, 3)
-                ),
-                plan_stage2=bool(
-                    ovr_prof.plan_stage2
-                    if ovr_prof is not None
-                    else parsed_json.get("plan_stage2", baseline.occupant_profile.plan_stage2)
-                ),
-                future_proof_foundation=baseline.occupant_profile.future_proof_foundation,
-            )
-            raw_title = sanitize_untrusted_prompt_text(str(parsed_json.get("title") or ""), max_length=140)
-            final_brief = ParsedBrief(
-                title=raw_title if len(raw_title) >= 2 else baseline.title,
-                region_code=resolve_region_code(ovr.get("region_code") or str(parsed_json.get("region_code") or baseline.region_code)),
-                lot_shape=lot_shape,  # type: ignore[arg-type]
-                lot_width_m=_safe_float(ovr.get("lot_width_m") or parsed_json.get("lot_width_m"), baseline.lot_width_m, 4.0, 20.0),
-                lot_depth_m=_safe_float(ovr.get("lot_depth_m") or parsed_json.get("lot_depth_m"), baseline.lot_depth_m, 6.0, 30.0),
-                lot_facing=lot_facing,  # type: ignore[arg-type]
-                soil_type=soil_type,  # type: ignore[arg-type]
-                target_budget_idr=_safe_int(
-                    ovr.get("target_budget_idr") or parsed_json.get("target_budget_idr"),
-                    baseline.target_budget_idr,
-                    50_000_000,
-                    5_000_000_000,
-                ),
-                occupant_profile=merged_prof,
-                preferensi_summary=sanitize_untrusted_prompt_text(
-                    str(parsed_json.get("preferensi_summary") or baseline.preferensi_summary), max_length=500
-                ),
-                plan_steps=baseline.plan_steps,
-            )
+            final_brief = _normalize_brief_from_json(parsed_json, baseline, ovr)
         except Exception:
             final_brief = baseline
             chosen_model = "local-fallback"
+            contributors = []
+            collab_mode = "local-fallback"
+
+    collab_meta: dict[str, Any] = {
+        "mode": collab_mode,
+        "lead_model": chosen_model,
+        "contributors": contributors or ["local-fallback"],
+        "consensus_agreed": consensus_agreed,
+        "enriched_fields": enriched_fields,
+    }
 
     with _state_lock:
         if len(_brief_cache) >= _CACHE_MAX_ENTRIES:
             _brief_cache.pop(next(iter(_brief_cache)), None)
-        _brief_cache[cache_key] = (now + _CACHE_TTL_SECONDS, final_brief.model_copy(deep=True), chosen_model)
+        _brief_cache[cache_key] = (now + _CACHE_TTL_SECONDS, final_brief.model_copy(deep=True), chosen_model, dict(collab_meta))
 
-    return final_brief, chosen_model, False
+    return final_brief, chosen_model, False, collab_meta
+
+
+async def parse_brief_with_gateway(
+    goal_prompt: str,
+    *,
+    overrides: dict[str, Any] | None = None,
+    preferred_model: str | None = None,
+    settings: Settings | None = None,
+) -> tuple[ParsedBrief, str, bool]:
+    """Backward-compatible wrapper returning (ParsedBrief, model_used, was_cached)."""
+    brief, model_used, was_cached, _ = await parse_brief_collaborative(
+        goal_prompt,
+        overrides=overrides,
+        preferred_model=preferred_model,
+        settings=settings,
+    )
+    return brief, model_used, was_cached
+
+
+def _build_deterministic_advisory(
+    geometry: FloorplanGeometry,
+    audit: TropicalAuditResult,
+    rab: RabCalculationResult,
+) -> dict[str, Any]:
+    """Zero-latency factual architectural advisory fallback when remote AI specialists are unavailable."""
+    lot = geometry.lot
+    rab_s1 = format_idr(rab.total_stage1_idr)
+    top_ve = rab.ve_suggestions[0].title if rab.ve_suggestions else "optimasi finishing lantai & plafon"
+    exec_sum = (
+        f"Konfigurasi {geometry.option_label} pada kavling {lot.width_m:g}×{lot.depth_m:g} m hadap {lot.facing} "
+        f"mencapai Skor Tropis {audit.healthy_score}/100 ({audit.pre_pbg_status}) dengan KDB {audit.kdb_pct}%."
+    )
+    tropical = (
+        f"Taman depan-belakang ({audit.open_space_pct}% ruang terbuka) dan plafon {geometry.floors[0].ceiling_height_m:.1f} m "
+        f"menjaga ventilasi silang alami; sisi hadap {lot.facing} disarankan memakai teritisan/kisi kayu peneduh."
+    )
+    facade = (
+        f"Fasad minimalis tropis berplester putih bersih dengan secondary skin kisi kayu meredam panas sore hadap {lot.facing}."
+    )
+    budget = (
+        f"Estimasi RAB bangunan Tahap 1 wilayah {rab.region_name} sebesar {rab_s1} "
+        f"({'melebihi target anggaran — opsi VE siap diterapkan' if rab.is_over_budget else 'masih dalam batas target anggaran'})."
+    )
+    ve_tip = f"Prioritaskan {top_ve} untuk menekan biaya konstruksi tanpa mengurangi jumlah kamar tidur."
+    contractor_note = (
+        f"Paket pra-desain & BoQ AHSP ({rab.region_name}) siap diverifikasi arsitek berlisensi (STRA) untuk tahap PBG/SIMBG."
+    )
+    buildability = (
+        f"Struktur grid kolom (bentang maks {geometry.invariants_verified.max_column_span_m:.1f} m) dan 1 shaft MEP menjaga efisiensi konstruksi; "
+        f"{'wajib uji sondir tanah sebelum pengecoran pondasi.' if audit.sondir_required else 'jarak sanitasi septictank-sumur ' + f'{audit.septic_to_well_distance_m:.1f} m siap diverifikasi di lapangan.'}"
+    )
+    return {
+        "collaboration_mode": "deterministic-fallback",
+        "cached": False,
+        "contributors": [],
+        "roles": {},
+        "executive_summary": exec_sum,
+        "tropical_strategy": tropical,
+        "facade_recommendation": facade,
+        "budget_strategy": budget,
+        "ve_priority_tip": ve_tip,
+        "contractor_brief_note": contractor_note,
+        "buildability_review": buildability,
+    }
+
+
+async def synthesize_architectural_advisory(
+    geometry: FloorplanGeometry,
+    audit: TropicalAuditResult,
+    rab: RabCalculationResult,
+    *,
+    occupant_profile: OccupantProfile,
+    lead_contributors: list[str] | None = None,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
+    """Run Parallel Specialist AI Panel (Senior Architect 120B + Budget/VE Advisor) on locked deterministic facts.
+
+    NEVER modifies coordinates, areas, or integer-IDR RAB math — enriches analysis prose & execution strategy.
+    """
+    cfg = settings or get_settings()
+    fallback = _build_deterministic_advisory(geometry, audit, rab)
+
+    if not cfg.ai_collaboration_enabled:
+        return fallback
+
+    configured = [p for p in ("nvidia", "cloudflare", "openrouter", "gemini", "github_models") if _is_provider_configured(p, cfg)]
+    if not configured:
+        return fallback
+
+    lot = geometry.lot
+    f1 = geometry.floors[0]
+    cache_sig = hashlib.sha256(
+        json.dumps(
+            {
+                "opt": geometry.option_code,
+                "w": lot.width_m,
+                "d": lot.depth_m,
+                "f": lot.facing,
+                "s": lot.soil_type,
+                "reg": rab.region_code,
+                "s1": rab.total_stage1_idr,
+                "s2": rab.total_stage2_idr,
+                "tgt": rab.target_budget_idr,
+                "hs": audit.healthy_score,
+                "kdb": audit.kdb_pct,
+                "el": occupant_profile.elderly_friendly,
+                "mu": occupant_profile.include_mushola,
+            },
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+
+    now = time.monotonic()
+    with _state_lock:
+        hit = _advisory_cache.get(cache_sig)
+        if hit and hit[0] > now:
+            cached_out = dict(hit[1])
+            cached_out["cached"] = True
+            return cached_out
+
+    # Build three DISTINCT parallel specialist failover chains so ALL 5 configured providers actively participate:
+    #   Phase 1: Gemini (Lead Brief) + Cloudflare Llama 3.3 70B (Peer Consensus)
+    #   Phase 3: NVIDIA 120B (Architect) + OpenRouter 120B (Budget/VE) + GitHub Models GPT-4.1 Mini (Buildability/PBG)
+    arch_chain = [p for p in ("nvidia", "cloudflare", "gemini", "openrouter", "github_models") if p in configured]
+    primary_arch = arch_chain[0] if arch_chain else None
+    budget_chain = [
+        p
+        for p in ("openrouter", "cloudflare", "nvidia", "gemini", "github_models")
+        if p in configured and p != primary_arch
+    ] or list(arch_chain)
+    primary_budget = budget_chain[0] if budget_chain else None
+    build_chain = [
+        p
+        for p in ("github_models", "cloudflare", "gemini", "nvidia", "openrouter")
+        if p in configured and p not in (primary_arch, primary_budget)
+    ] or [p for p in ("github_models", "cloudflare", "gemini") if p in configured] or list(arch_chain)
+
+    rooms_summary = ", ".join(f"{r.name} ({r.w:.1f}x{r.h:.1f}m, {r.zone})" for r in f1.rooms[:10])
+    arch_sys = (
+        "Anda adalah Arsitek Utama Spesialis Rumah Tropis Indonesia (STRA) di tim GitArch.\n"
+        "ATURAN MUTLAK:\n"
+        "- Gunakan HANYA data faktual yang diberikan; JANGAN mengubah ukuran ruang, KDB, atau mengarang angka baru.\n"
+        "- Tulis dalam Bahasa Indonesia baku (EYD), alami, tajam, profesional, tanpa typo dan tanpa basa-basi generik.\n"
+        "- Balas HANYA objek JSON valid: "
+        '{"executive_summary":"2 kalimat ringkas kualitas denah & zonasi","tropical_strategy":"1-2 kalimat strategi ventilasi, cahaya, & hadap matahari","facade_recommendation":"1 kalimat rekomendasi material fasad tropis"}'
+    )
+    arch_user = (
+        f"Opsi: {geometry.option_label} | Kavling: {lot.width_m:g}x{lot.depth_m:g}m ({lot.shape}), Hadap: {lot.facing}, Tanah: {lot.soil_type}\n"
+        f"Skor Tropis: {audit.healthy_score}/100 (Pre-PBG: {audit.pre_pbg_status}), KDB: {audit.kdb_pct}%, Ruang Terbuka: {audit.open_space_pct}%\n"
+        f"Jarak Septictank-Sumur: {audit.septic_to_well_distance_m}m | Arah Kiblat: {audit.qibla_angle_deg}°\n"
+        f"Profil: {occupant_profile.bedrooms_stage1} KT, {occupant_profile.bathrooms_stage1} KM, Lansia={occupant_profile.elderly_friendly}, Mushola={occupant_profile.include_mushola}, Tahap2={occupant_profile.plan_stage2}\n"
+        f"Ruang Lantai 1: {rooms_summary}"
+    )
+
+    ve_summary = "; ".join(f"{v.title} (hemat {format_idr(v.savings_idr)})" for v in rab.ve_suggestions[:3]) or "Sudah optimal"
+    budget_sys = (
+        "Anda adalah Quantity Surveyor & Penasihat Material Konstruksi Indonesia di tim GitArch.\n"
+        "ATURAN MUTLAK:\n"
+        "- Gunakan HANYA angka RAB yang diberikan; JANGAN mengubah nominal Rupiah atau mengurangi jumlah kamar tidur.\n"
+        "- Tulis dalam Bahasa Indonesia baku (EYD), profesional, praktis, dan meyakinkan untuk pemilik rumah & kontraktor.\n"
+        "- Balas HANYA objek JSON valid: "
+        '{"budget_strategy":"1-2 kalimat analisis anggaran & tips beli material lokal","ve_priority_tip":"1 kalimat rekomendasi penghematan VE terbaik","contractor_brief_note":"1 kalimat catatan teknis siap kirim ke kontraktor/arsitek"}'
+    )
+    budget_user = (
+        f"Wilayah: {rab.region_name} | RAB Bangunan Tahap 1: {format_idr(rab.total_stage1_idr)} | Tahap 2: {format_idr(rab.total_stage2_idr)}\n"
+        f"Target Anggaran: {format_idr(rab.target_budget_idr)} | Over-budget: {rab.is_over_budget} (selisih {format_idr(abs(rab.over_budget_delta_idr))})\n"
+        f"Rentang Aman: {format_idr(rab.confidence_band.low_idr)} s.d. {format_idr(rab.confidence_band.high_idr)}\n"
+        f"Opsi VE Tersedia: {ve_summary}"
+    )
+
+    checks_summary = "; ".join(f"{c.label}: {c.status}" for c in audit.checks[:6])
+    build_sys = (
+        "Anda adalah Insinyur Sipil & Auditor Kelaikan Bangunan (SNI 1726, MEP & PBG/SIMBG) di tim GitArch.\n"
+        "ATURAN MUTLAK:\n"
+        "- Gunakan HANYA data struktur & audit yang diberikan; JANGAN mengarang ukuran atau regulasi palsu.\n"
+        "- Tulis 1-2 kalimat tajam dalam Bahasa Indonesia baku (EYD) tentang prioritas konstruksi lapangan, pondasi/sondir, MEP, dan kesiapan izin PBG.\n"
+        '- Balas HANYA objek JSON valid: {"buildability_review":"1-2 kalimat catatan teknis konstruksi, MEP, & Pre-PBG"}'
+    )
+    build_user = (
+        f"Kavling: {lot.width_m:g}x{lot.depth_m:g}m ({lot.shape}), Tanah: {lot.soil_type}, Wajib Sondir: {audit.sondir_required}\n"
+        f"Kolom SNI: {len(f1.columns)} titik (bentang maks {geometry.invariants_verified.max_column_span_m:.2f}m), Wet-Zone 1 Shaft: {geometry.invariants_verified.wet_zone_stacked}\n"
+        f"Jarak Septictank-Sumur: {audit.septic_to_well_distance_m:.2f}m | Status Pre-PBG: {audit.pre_pbg_status} | Checks: {checks_summary}"
+    )
+
+    adv_deadline = time.monotonic() + (_ADVISORY_ROLE_TIMEOUT_SECONDS + 2.5)
+
+    async def _run_role_chain(
+        chain: list[str],
+        sys_prompt: str,
+        usr_prompt: str,
+        pref_map: dict[str, str],
+    ) -> tuple[dict[str, Any] | None, str | None, str | None]:
+        for prov in chain[:2]:
+            if (adv_deadline - time.monotonic()) < 1.5:
+                break
+            res_json, res_model = await _invoke_provider_json(
+                prov,
+                system_prompt=sys_prompt,
+                user_prompt=usr_prompt,
+                cfg=cfg,
+                deadline=adv_deadline,
+                preferred_upstream=pref_map.get(prov),
+                max_models=1,
+                per_call_cap=_ADVISORY_ROLE_TIMEOUT_SECONDS,
+            )
+            if isinstance(res_json, dict) and res_model:
+                return res_json, res_model, prov
+        return None, None, None
+
+    arch_prefs = {
+        "nvidia": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "cloudflare": "@cf/openai/gpt-oss-120b",
+        "gemini": "gemini-4-helium",
+    }
+    budget_prefs = {
+        "openrouter": "nvidia/nemotron-3.5-super-vl:free",
+        "cloudflare": "@cf/qwen/qwen3.8-27b",
+        "github_models": "openai/gpt-4.1-mini",
+    }
+    build_prefs = {
+        "github_models": "openai/gpt-4.1-mini",
+        "cloudflare": "@cf/openai/gpt-oss-120b",
+        "gemini": "gemini-3.1-flash-lite",
+        "nvidia": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    }
+
+    results = await asyncio.gather(
+        _run_role_chain(arch_chain, arch_sys, arch_user, arch_prefs),
+        _run_role_chain(budget_chain, budget_sys, budget_user, budget_prefs),
+        _run_role_chain(build_chain, build_sys, build_user, build_prefs),
+        return_exceptions=True,
+    )
+    arch_json, arch_model, arch_used_prov = results[0] if isinstance(results[0], tuple) else (None, None, None)
+    budget_json, budget_model, budget_used_prov = results[1] if isinstance(results[1], tuple) else (None, None, None)
+    build_json, build_model, build_used_prov = results[2] if isinstance(results[2], tuple) else (None, None, None)
+
+    out = dict(fallback)
+    roles: dict[str, dict[str, str]] = {}
+    advisory_contributors: list[str] = list(lead_contributors or [])
+
+    if isinstance(arch_json, dict) and arch_model:
+        exec_s = _clean_advisory_sentence(arch_json.get("executive_summary"), 360)
+        trop_s = _clean_advisory_sentence(arch_json.get("tropical_strategy"), 360)
+        fac_s = _clean_advisory_sentence(arch_json.get("facade_recommendation"), 280)
+        if exec_s:
+            out["executive_summary"] = exec_s
+        if trop_s:
+            out["tropical_strategy"] = trop_s
+        if fac_s:
+            out["facade_recommendation"] = fac_s
+        roles["architect_consultant"] = {"provider": arch_used_prov or "", "model": arch_model}
+        advisory_contributors.append(arch_model)
+
+    if isinstance(budget_json, dict) and budget_model:
+        bud_s = _clean_advisory_sentence(budget_json.get("budget_strategy"), 360)
+        ve_s = _clean_advisory_sentence(budget_json.get("ve_priority_tip"), 280)
+        con_s = _clean_advisory_sentence(budget_json.get("contractor_brief_note"), 280)
+        if bud_s:
+            out["budget_strategy"] = bud_s
+        if ve_s:
+            out["ve_priority_tip"] = ve_s
+        if con_s:
+            out["contractor_brief_note"] = con_s
+        roles["budget_ve_advisor"] = {"provider": budget_used_prov or "", "model": budget_model}
+        advisory_contributors.append(budget_model)
+
+    if isinstance(build_json, dict) and build_model:
+        bld_s = _clean_advisory_sentence(build_json.get("buildability_review"), 360)
+        if bld_s:
+            out["buildability_review"] = bld_s
+        roles["buildability_pbg_reviewer"] = {"provider": build_used_prov or "", "model": build_model}
+        advisory_contributors.append(build_model)
+
+    unique_contribs = _unique_order([c for c in advisory_contributors if c and c != "local-fallback"])
+    out["roles"] = roles
+    out["contributors"] = unique_contribs
+    out["collaboration_mode"] = (
+        "multi-provider-ensemble" if len(unique_contribs) >= 2 else ("single-provider-advisory" if unique_contribs else "deterministic-fallback")
+    )
+
+    with _state_lock:
+        if len(_advisory_cache) >= _CACHE_MAX_ENTRIES:
+            _advisory_cache.pop(next(iter(_advisory_cache)), None)
+        _advisory_cache[cache_sig] = (now + _CACHE_TTL_SECONDS, dict(out))
+
+    return out
 
 
 async def transcribe_audio(
@@ -881,7 +1364,6 @@ async def transcribe_audio(
                 json={"audio": audio_b64, "language": "id"},
             )
             if resp.status_code >= 400:
-                # Fallback to raw binary payload for legacy Whisper endpoint format
                 resp = await client.post(
                     endpoint,
                     headers={

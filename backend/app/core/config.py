@@ -74,6 +74,7 @@ class Settings:
     allowed_origins: tuple[str, ...]
     llm_provider_order: tuple[str, ...]
     cloudflare_ai_gateway_url: str
+    cloudflare_ai_gateway_token: str
     gemini_api_key: str
     gemini_api_key_fallback: str
     gemini_model: str
@@ -90,6 +91,7 @@ class Settings:
     openrouter_api_key: str
     openrouter_model: str
     partner_webhook_url: str
+    ai_collaboration_enabled: bool = True
     storage_bucket: str = "project-assets"
 
     @property
@@ -147,6 +149,7 @@ def get_settings() -> Settings:
         allowed_origins=tuple(parsed_origins),
         llm_provider_order=provider_order,
         cloudflare_ai_gateway_url=cf_gateway_url,
+        cloudflare_ai_gateway_token=os.getenv("CLOUDFLARE_AI_GATEWAY_TOKEN", "").strip(),
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         gemini_api_key_fallback=os.getenv("GEMINI_API_KEY_FALLBACK", "").strip(),
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-4-helium").strip() or "gemini-4-helium",
@@ -178,4 +181,6 @@ def get_settings() -> Settings:
         openrouter_api_key=os.getenv("OPENROUTER_API_KEY", "").strip(),
         openrouter_model=os.getenv("OPENROUTER_MODEL", "openrouter/free").strip() or "openrouter/free",
         partner_webhook_url=os.getenv("PARTNER_WEBHOOK_URL", "").strip(),
+        ai_collaboration_enabled=os.getenv("AI_COLLABORATION_ENABLED", "true").strip().lower()
+        not in ("0", "false", "no", "off"),
     )

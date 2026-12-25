@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import HTTPException, status
 
-from app.agent.llm_gateway import parse_brief_with_gateway
+from app.agent.llm_gateway import parse_brief_collaborative, synthesize_architectural_advisory
 from app.agent.webhook_dispatcher import dispatch_rfq_webhook, resolve_webhook_target
 from app.core.config import Settings, get_settings
 from app.core.security import detect_prompt_injection_signal, sanitize_untrusted_prompt_text
@@ -216,7 +216,7 @@ async def start_agent_run(
         }.items()
         if v is not None
     }
-    brief, model_used, was_cached = await parse_brief_with_gateway(
+    brief, model_used, was_cached, brief_collab = await parse_brief_collaborative(
         safe_prompt, overrides=explicit_overrides, settings=cfg
     )
     t1_ms = int((time.perf_counter() - t0) * 1000)
@@ -286,6 +286,10 @@ async def start_agent_run(
         tool_output_summary={
             "model_used": model_used,
             "cached": was_cached,
+            "collaboration_mode": brief_collab.get("mode"),
+            "contributors": brief_collab.get("contributors"),
+            "consensus_agreed": brief_collab.get("consensus_agreed"),
+            "enriched_fields": brief_collab.get("enriched_fields"),
             "lot": f"{brief.lot_width_m}x{brief.lot_depth_m}m ({brief.lot_shape})",
             "region_code": brief.region_code,
             "target_budget_idr": brief.target_budget_idr,
@@ -399,12 +403,27 @@ async def start_agent_run(
             db=db,
         )
 
+    # Parallel Specialist AI Advisory Panel (Senior Architect 120B + Budget/VE Advisor on locked facts)
+    primary_geom = next(o for o in options if o.option_code == "RUMAH_TUMBUH")
+    advisory_panel = await synthesize_architectural_advisory(
+        primary_geom,
+        audits["RUMAH_TUMBUH"],
+        primary_rab,
+        occupant_profile=brief.occupant_profile,
+        lead_contributors=list(brief_collab.get("contributors") or []),
+        settings=cfg,
+    )
+
     # STOP strictly at Approval Gate #1
     pending_proposal = {
         "brief": brief.model_dump(),
         "adaptive_ve_triggered": adaptive_ve_triggered,
         "recommended_ve_codes": recommended_ve_codes,
         "projected_after_ve_idr": projected_after_ve_idr,
+        "ai_collaboration": {
+            "brief_consensus": brief_collab,
+            "advisory_panel": advisory_panel,
+        },
         "options": [
             {
                 "option_code": o.option_code,
@@ -632,6 +651,7 @@ def approve_layout_gate1(
         "rab": final_rab.model_dump(),
         "total_rab_stage1_idr": final_rab.total_stage1_idr,
         "total_rab_stage2_idr": final_rab.total_stage2_idr,
+        "advisory": (proposal.get("ai_collaboration") or {}).get("advisory_panel"),
         "is_approved_by_human": True,
         "approved_at": decided_at,
     }
@@ -773,8 +793,13 @@ async def approve_dispatch_gate2(
 
     # --- TOOL #7: generate_dossier_files (0x LLM — PDF 2 Mode + Excel BoQ Anti-Formula-Injection) ---
     t0 = time.perf_counter()
-    pdf_owner = generate_pdf_dossier(project_title=ver["title"], geometry=geometry, audit=audit, rab=rab, mode="owner")
-    pdf_builder = generate_pdf_dossier(project_title=ver["title"], geometry=geometry, audit=audit, rab=rab, mode="builder")
+    advisory_notes = ver.get("advisory")
+    pdf_owner = generate_pdf_dossier(
+        project_title=ver["title"], geometry=geometry, audit=audit, rab=rab, mode="owner", advisory=advisory_notes
+    )
+    pdf_builder = generate_pdf_dossier(
+        project_title=ver["title"], geometry=geometry, audit=audit, rab=rab, mode="builder", advisory=advisory_notes
+    )
     xlsx_boq = generate_excel_boq(project_title=ver["title"], geometry=geometry, audit=audit, rab=rab)
     t7_ms = int((time.perf_counter() - t0) * 1000)
 
