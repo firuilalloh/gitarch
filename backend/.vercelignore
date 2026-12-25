@@ -9,4 +9,3 @@ tests/
 sql/
 Dockerfile
 .dockerignore
-.git/
