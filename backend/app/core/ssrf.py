@@ -20,6 +20,7 @@ _BLOCKED_HOSTNAMES = frozenset(
 
 
 _CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
+_NAT64_WELL_KNOWN_PREFIX = ipaddress.ip_network("64:ff9b::/96")
 _ALLOWED_HTTPS_PORTS = frozenset({443, 8443})
 
 
@@ -28,8 +29,13 @@ def _is_forbidden_ip(ip_str: str) -> bool:
         ip = ipaddress.ip_address(ip_str)
     except ValueError:
         return True
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-        ip = ip.ipv4_mapped
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        elif ip in _NAT64_WELL_KNOWN_PREFIX:
+            # Unwrap RFC 6052 NAT64 synthesized address so public IPv4 targets work on IPv6-only ISPs
+            # while NAT64-wrapped loopback/private/metadata IPs (e.g. 64:ff9b::127.0.0.1) stay strictly blocked.
+            ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
     if isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT_NETWORK:
         return True
     return (

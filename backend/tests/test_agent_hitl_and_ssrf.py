@@ -133,6 +133,8 @@ def test_full_8_tool_hitl_state_machine_and_409_guards(monkeypatch: pytest.Monke
         "https://100.64.0.1/cgnat-internal",
         "https://192.168.1.10/hook",
         "https://10.0.0.1/secret",
+        "https://[64:ff9b::127.0.0.1]/nat64-loopback",
+        "https://[64:ff9b::169.254.169.254]/nat64-metadata",
         "https://discord.com:3306/mysql",
         "https://discord.com:6379/redis",
         "https://user:pass@discord.com/api/webhooks/1/2",
@@ -143,6 +145,17 @@ def test_anti_ssrf_blocks_internal_and_insecure_urls(bad_url: str) -> None:
     with pytest.raises(HTTPException) as exc:
         validate_webhook_url(bad_url, resolve_dns=False)
     assert exc.value.status_code == 400
+
+
+def test_anti_ssrf_unwraps_nat64_public_ipv4_correctly() -> None:
+    from app.core.ssrf import _is_forbidden_ip
+
+    # RFC 6052 NAT64 wrapping public Discord/Cloudflare IPv4 (162.159.135.232) -> allowed
+    assert _is_forbidden_ip("64:ff9b::a29f:87e8") is False
+    # RFC 6052 NAT64 wrapping private/CGNAT/loopback IPv4 -> strictly blocked
+    assert _is_forbidden_ip("64:ff9b::7f00:1") is True
+    assert _is_forbidden_ip("64:ff9b::a9fe:a9fe") is True
+    assert _is_forbidden_ip("64:ff9b::6440:1") is True
 
 
 def test_prompt_injection_and_zero_pii_redaction() -> None:
