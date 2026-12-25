@@ -1,0 +1,52 @@
+"""Health & anti-cold-start / anti-Supabase-auto-pause ping endpoints."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter
+
+from app.core.config import get_settings
+from app.core.supabase import create_anon_client
+
+router = APIRouter(tags=["Health"])
+
+
+@router.get("/")
+def root_health() -> dict[str, str]:
+    settings = get_settings()
+    return {
+        "status": "ok",
+        "service": "GitArch Backend",
+        "version": settings.app_version,
+    }
+
+
+@router.get("/health")
+def health_check() -> dict[str, object]:
+    """Lightweight health check that touches hspk_regions to keep Render & Supabase Free Tier warm."""
+    settings = get_settings()
+    db_status = "unconfigured"
+    regions_count = 0
+
+    if settings.is_supabase_configured:
+        try:
+            client = create_anon_client(settings)
+            res = client.table("hspk_regions").select("code", count="exact").limit(1).execute()
+            db_status = "connected"
+            regions_count = int(getattr(res, "count", None) or len(res.data or []))
+        except Exception:
+            db_status = "degraded"
+
+    return {
+        "status": "ok",
+        "service": "GitArch Backend",
+        "version": settings.app_version,
+        "database": db_status,
+        "regions_in_db": regions_count,
+        "ai_providers_configured": {
+            "gemini": bool(settings.gemini_keys),
+            "groq": bool(settings.groq_api_key),
+            "cloudflare_ai": bool(settings.cloudflare_account_id and settings.cloudflare_api_token),
+            "openrouter": bool(settings.openrouter_api_key),
+            "cloudflare_gateway": bool(settings.cloudflare_ai_gateway_url),
+        },
+    }
