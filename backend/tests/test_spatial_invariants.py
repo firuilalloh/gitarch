@@ -1,0 +1,86 @@
+"""Verify all 4 geometric invariants across lot sizes, options, elderly/mushola, & trapezoid lots."""
+
+from __future__ import annotations
+
+import pytest
+
+from app.engines.spatial_solver import solve_three_options, to_frontend_legacy_layout
+from app.schemas.geometry import OccupantProfile, ParsedBrief
+
+
+@pytest.mark.parametrize(
+    "width,depth,shape,elderly,mushola,beds",
+    [
+        (5.0, 10.0, "rectangular", False, False, 2),
+        (6.0, 10.0, "rectangular", True, True, 2),
+        (7.0, 12.0, "rectangular", True, True, 3),
+        (8.0, 14.0, "trapezoid", False, True, 3),
+        (6.5, 11.0, "irregular_slanted", True, False, 2),
+    ],
+)
+def test_four_invariants_pass_across_all_three_options(
+    width: float,
+    depth: float,
+    shape: str,
+    elderly: bool,
+    mushola: bool,
+    beds: int,
+) -> None:
+    brief = ParsedBrief(
+        title="Uji Invariant Geometri",
+        region_code="sleman_diy",
+        lot_shape=shape,  # type: ignore[arg-type]
+        lot_width_m=width,
+        lot_depth_m=depth,
+        lot_facing="BARAT",
+        soil_type="DATAR_KERAS",
+        target_budget_idr=200_000_000,
+        occupant_profile=OccupantProfile(
+            elderly_friendly=elderly,
+            include_mushola=mushola,
+            has_car=True,
+            bedrooms_stage1=beds,
+            bathrooms_stage1=1,
+            plan_stage2=True,
+        ),
+    )
+
+    options = solve_three_options(brief)
+    assert len(options) == 3
+
+    for geom in options:
+        inv = geom.invariants_verified
+        assert inv.exact_bounding_fit is True, f"{geom.option_code} bounding err={inv.bounding_error_m2}"
+        assert inv.bounding_error_m2 <= 0.015
+        assert inv.zero_overlap is True
+        assert inv.all_rooms_connected is True
+        assert inv.real_scale_compliant is True
+        assert inv.privacy_sightline_safe is True
+        assert inv.wet_zone_stacked is True
+        assert inv.vertical_stair_aligned is True
+        assert inv.max_column_span_m <= 4.05
+        assert inv.all_passed is True
+
+        if shape in ("trapezoid", "irregular_slanted"):
+            assert geom.lot.trapezoid_note is not None
+            assert len(geom.lot.polygon_points) == 4
+
+
+def test_legacy_frontend_adapter_matches_presets_contract() -> None:
+    brief = ParsedBrief(lot_width_m=6.0, lot_depth_m=10.0)
+    geom = solve_three_options(brief)[2]  # RUMAH_TUMBUH
+    legacy = to_frontend_legacy_layout(geom)
+
+    assert legacy.kavling.lebar == 6.0
+    assert legacy.kavling.panjang == 10.0
+    assert legacy.kavling.luas_total == 60.0
+    assert len(legacy.ruangan) >= 5
+
+    valid_types = {"outdoor", "living", "service", "bedroom", "bath", "garden"}
+    area_sum = 0.0
+    for room in legacy.ruangan:
+        assert room.tipe in valid_types
+        assert room.w > 0 and room.l > 0
+        area_sum += room.w * room.l
+
+    assert abs(area_sum - 60.0) <= 0.02

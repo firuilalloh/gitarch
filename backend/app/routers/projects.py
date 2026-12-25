@@ -1,0 +1,221 @@
+"""RLS-scoped Projects CRUD endpoints (/api/v1/projects & /api/projects — 100% real Supabase persistence)."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from app.core.security import sanitize_untrusted_prompt_text
+from app.data.regional_prices import resolve_region_code
+from app.dependencies.auth import AuthContext, get_auth_context
+from app.schemas.agent import ProjectCreateRequest, ProjectUpdateRequest
+
+
+def _sanitize_overrides(overrides: dict[str, int]) -> dict[str, int]:
+    cleaned: dict[str, int] = {}
+    for k, v in overrides.items():
+        key = str(k).strip().upper()[:48]
+        val = int(v)
+        if key and 0 <= val <= 1_000_000_000:
+            cleaned[key] = val
+    return cleaned
+
+
+def _build_projects_router(prefix: str) -> APIRouter:
+    router = APIRouter(prefix=prefix, tags=["Projects"])
+
+    @router.get("")
+    def list_projects(ctx: AuthContext = Depends(get_auth_context)) -> dict[str, object]:
+        """List authenticated user's projects (RLS enforced via user JWT)."""
+        try:
+            res = (
+                ctx.db.table("projects")
+                .select("*")
+                .eq("user_id", ctx.user_id)
+                .order("updated_at", desc=True)
+                .limit(50)
+                .execute()
+            )
+            projects = res.data or []
+            return {"count": len(projects), "projects": projects}
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Gagal memuat daftar proyek dari database.",
+            )
+
+    @router.post("", status_code=status.HTTP_201_CREATED)
+    def create_project(
+        payload: ProjectCreateRequest,
+        ctx: AuthContext = Depends(get_auth_context),
+    ) -> dict[str, object]:
+        """Create a new architectural project under the user's RLS scope (synced with both Frontend & Agent columns)."""
+        region_code = resolve_region_code(payload.region_code)
+        w = payload.resolved_width()
+        d = payload.resolved_depth()
+        try:
+            res = (
+                ctx.db.table("projects")
+                .insert(
+                    {
+                        "user_id": ctx.user_id,
+                        "title": sanitize_untrusted_prompt_text(payload.title, max_length=140),
+                        "tag": sanitize_untrusted_prompt_text(payload.tag, max_length=80) or "Minimalis",
+                        "width": w,
+                        "length": d,
+                        "rooms_count": payload.rooms_count,
+                        "kdb": payload.kdb,
+                        "layout_json": payload.layout_json,
+                        "brief_text": sanitize_untrusted_prompt_text(payload.brief_text, max_length=3000),
+                        "region_code": region_code,
+                        "lot_shape": payload.lot_shape,
+                        "lot_width_m": w,
+                        "lot_depth_m": d,
+                        "lot_facing": payload.lot_facing,
+                        "soil_type": payload.soil_type,
+                        "target_budget_idr": payload.target_budget_idr,
+                        "occupant_profile_json": payload.occupant_profile.model_dump(),
+                        "custom_price_overrides_json": _sanitize_overrides(payload.custom_price_overrides),
+                    }
+                )
+                .execute()
+            )
+            if not res.data:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Gagal membuat proyek baru.")
+            return {"project": res.data[0]}
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Gagal menyimpan proyek ke database.",
+            )
+
+    @router.get("/{project_id}")
+    def get_project_detail(
+        project_id: str,
+        ctx: AuthContext = Depends(get_auth_context),
+    ) -> dict[str, object]:
+        """Fetch project detail along with its saved floorplan versions and recent webhook dispatches."""
+        try:
+            proj_res = (
+                ctx.db.table("projects")
+                .select("*")
+                .eq("id", project_id)
+                .eq("user_id", ctx.user_id)
+                .execute()
+            )
+            if not proj_res.data:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Proyek tidak ditemukan.")
+
+            vers_res = (
+                ctx.db.table("floorplan_versions")
+                .select("*")
+                .eq("project_id", project_id)
+                .eq("user_id", ctx.user_id)
+                .order("version_number", desc=True)
+                .execute()
+            )
+            wh_res = (
+                ctx.db.table("webhook_dispatches")
+                .select("*")
+                .eq("project_id", project_id)
+                .eq("user_id", ctx.user_id)
+                .order("created_at", desc=True)
+                .limit(10)
+                .execute()
+            )
+            return {
+                "project": proj_res.data[0],
+                "versions": vers_res.data or [],
+                "webhook_dispatches": wh_res.data or [],
+            }
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Gagal mengambil detail proyek.",
+            )
+
+    @router.patch("/{project_id}")
+    def update_project(
+        project_id: str,
+        payload: ProjectUpdateRequest,
+        ctx: AuthContext = Depends(get_auth_context),
+    ) -> dict[str, object]:
+        updates: dict[str, object] = {}
+        if payload.title is not None:
+            updates["title"] = sanitize_untrusted_prompt_text(payload.title, max_length=140)
+        if payload.tag is not None:
+            updates["tag"] = sanitize_untrusted_prompt_text(payload.tag, max_length=80)
+        if payload.brief_text is not None:
+            updates["brief_text"] = sanitize_untrusted_prompt_text(payload.brief_text, max_length=3000)
+        if payload.region_code is not None:
+            updates["region_code"] = resolve_region_code(payload.region_code)
+        new_w = payload.lot_width_m if payload.lot_width_m is not None else payload.width
+        new_d = payload.lot_depth_m if payload.lot_depth_m is not None else payload.length
+        if new_w is not None:
+            updates["width"] = float(new_w)
+            updates["lot_width_m"] = float(new_w)
+        if new_d is not None:
+            updates["length"] = float(new_d)
+            updates["lot_depth_m"] = float(new_d)
+        if payload.rooms_count is not None:
+            updates["rooms_count"] = payload.rooms_count
+        if payload.kdb is not None:
+            updates["kdb"] = payload.kdb
+        if payload.layout_json is not None:
+            updates["layout_json"] = payload.layout_json
+        if payload.target_budget_idr is not None:
+            updates["target_budget_idr"] = payload.target_budget_idr
+        if payload.occupant_profile is not None:
+            updates["occupant_profile_json"] = payload.occupant_profile.model_dump()
+        if payload.custom_price_overrides is not None:
+            updates["custom_price_overrides_json"] = _sanitize_overrides(payload.custom_price_overrides)
+
+        if not updates:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tidak ada perubahan yang dikirim.")
+
+        try:
+            res = (
+                ctx.db.table("projects")
+                .update(updates)
+                .eq("id", project_id)
+                .eq("user_id", ctx.user_id)
+                .execute()
+            )
+            if not res.data:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Proyek tidak ditemukan.")
+            return {"project": res.data[0]}
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Gagal memperbarui proyek.")
+
+    @router.delete("/{project_id}", status_code=status.HTTP_200_OK)
+    def delete_project(
+        project_id: str,
+        ctx: AuthContext = Depends(get_auth_context),
+    ) -> dict[str, str]:
+        try:
+            check = (
+                ctx.db.table("projects")
+                .select("id")
+                .eq("id", project_id)
+                .eq("user_id", ctx.user_id)
+                .execute()
+            )
+            if not check.data:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Proyek tidak ditemukan.")
+            ctx.db.table("projects").delete().eq("id", project_id).eq("user_id", ctx.user_id).execute()
+            return {"message": "Proyek berhasil dihapus."}
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Gagal menghapus proyek.")
+
+    return router
+
+
+router = _build_projects_router("/api/v1/projects")
+compat_router = _build_projects_router("/api/projects")
