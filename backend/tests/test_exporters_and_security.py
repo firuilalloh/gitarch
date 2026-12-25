@@ -86,3 +86,45 @@ def test_pkce_verifier_store_and_register_password_schema() -> None:
     _store_pkce_verifier("test_verifier_123456")
     assert any(v == "test_verifier_123456" for v, _ in _pkce_verifiers)
     _pkce_verifiers.clear()
+
+
+def test_pdf_xml_markup_injection_is_safely_escaped() -> None:
+    brief = ParsedBrief(lot_width_m=6.0, lot_depth_m=10.0)
+    geom = solve_three_options(brief)[2]
+    audit = audit_floorplan(geom)
+    rab = calculate_rab(geom, region_code="sleman_diy", target_budget_idr=180_000_000, occupant_profile=brief.occupant_profile)
+
+    malicious_title = "Rumah A & B <para><b><script>alert(1)</script>"
+    pdf_owner = generate_pdf_dossier(project_title=malicious_title, geometry=geom, audit=audit, rab=rab, mode="owner")
+    pdf_builder = generate_pdf_dossier(project_title=malicious_title, geometry=geom, audit=audit, rab=rab, mode="builder")
+    assert pdf_owner.startswith(b"%PDF-") and len(pdf_owner) > 1000
+    assert pdf_builder.startswith(b"%PDF-") and len(pdf_builder) > 1000
+
+
+def test_bounded_upload_rejects_oversized_stream_and_filter_and_jsonb_limits() -> None:
+    import asyncio
+    from fastapi import UploadFile
+    from pydantic import ValidationError
+
+    from app.core.security import read_upload_limited
+    from app.core.utils import sanitize_filter_text
+    from app.schemas.agent import ProjectCreateRequest
+
+    # Bounded stream reader rejects oversized upload with HTTP 413
+    oversized = UploadFile(filename="bomb.png", file=io.BytesIO(b"A" * (1024 * 1024 + 128)))
+    with pytest.raises(HTTPException) as exc_413:
+        asyncio.run(read_upload_limited(oversized, max_bytes=1024 * 1024, label="gambar"))
+    assert exc_413.value.status_code == 413
+
+    # PostgREST filter sanitization removes wildcards & control chars
+    assert sanitize_filter_text("Jawa%,id.eq.1;DROP TABLE--") == "Jawaideq1DROP TABLE--"
+
+    # Oversized layout_json (> 200 KB) is rejected at schema validation
+    with pytest.raises(ValidationError):
+        ProjectCreateRequest(title="Proyek Uji", layout_json={"blob": "x" * 210_000})
+
+    # CSP header is enforced on /api/* endpoints
+    client = TestClient(app)
+    res = client.get("/api/gemini/models")
+    assert res.status_code == 200
+    assert "frame-ancestors 'none'" in (res.headers.get("Content-Security-Policy") or "")

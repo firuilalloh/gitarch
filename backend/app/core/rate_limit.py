@@ -52,15 +52,25 @@ class SlidingWindowRateLimiter:
 rate_limiter = SlidingWindowRateLimiter()
 
 
+def _sanitize_ip_token(raw: str) -> str:
+    cleaned = "".join(ch for ch in raw.strip() if ch.isalnum() or ch in ".:-_")
+    return cleaned[:64]
+
+
 def client_ip_from_request(request: Request | None) -> str:
-    """Extract client IP safely (supports reverse proxies like Render/Vercel)."""
+    """Extract normalized client IP safely (supports reverse proxies like Cloudflare/Render/Vercel)."""
     if request is None:
         return "local"
+    cf_ip = request.headers.get("cf-connecting-ip")
+    if cf_ip:
+        safe = _sanitize_ip_token(cf_ip)
+        if safe:
+            return safe
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        first = forwarded.split(",")[0].strip()
+        first = _sanitize_ip_token(forwarded.split(",")[0])
         if first:
             return first
     if request.client and request.client.host:
-        return request.client.host
+        return _sanitize_ip_token(request.client.host) or "unknown"
     return "unknown"

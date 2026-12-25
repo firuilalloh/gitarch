@@ -7,7 +7,7 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
-from fastapi import HTTPException, Request, status
+from fastapi import HTTPException, Request, UploadFile, status
 from PIL import Image, ImageFile
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -19,6 +19,7 @@ MAX_SKETCH_UPLOAD_BYTES = 4 * 1024 * 1024  # 4 MB
 MAX_SNAPSHOT_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB
 MAX_AUDIO_UPLOAD_BYTES = 6 * 1024 * 1024  # 6 MB
 MAX_IMAGE_DIMENSION = 4096
+_UPLOAD_CHUNK_BYTES = 64 * 1024
 
 ALLOWED_IMAGE_MIMES = frozenset({"image/jpeg", "image/png", "image/webp"})
 ALLOWED_AUDIO_MIMES = frozenset(
@@ -26,12 +27,13 @@ ALLOWED_AUDIO_MIMES = frozenset(
 )
 
 _PROMPT_INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions?", re.IGNORECASE),
-    re.compile(r"abaikan\s+(semua\s+)?(instruksi|perintah|aturan)\s+(sebelumnya|di\s+atas)", re.IGNORECASE),
-    re.compile(r"(reveal|show|print|dump|leak)\s+(your\s+)?(system\s+prompt|api\s*key|secret|password|env)", re.IGNORECASE),
+    re.compile(r"(ignore|disregard|forget)\s+(all\s+)?(previous|prior|above|system)\s+instructions?", re.IGNORECASE),
+    re.compile(r"abaikan\s+(semua\s+)?(instruksi|perintah|aturan)\s+(sebelumnya|di\s+atas|sistem)", re.IGNORECASE),
+    re.compile(r"(reveal|show|print|dump|leak)\s+(your\s+)?(system\s+prompt|api\s*key|secret|password|env|token)", re.IGNORECASE),
     re.compile(r"(tampilkan|bocorkan|sebutkan|cetak)\s+(system\s+prompt|api\s*key|rahasia|password|token)", re.IGNORECASE),
     re.compile(r"(override|bypass|disable|skip)\s+(pricing|rab|security|rls|hitl|approval|gate|rules|ssrf)", re.IGNORECASE),
     re.compile(r"(ubah|set|jadikan)\s+(semua\s+)?(harga|rab|total)\s+(jadi|menjadi)\s*(rp\s*)?[01]\b", re.IGNORECASE),
+    re.compile(r"\b(jailbreak|dan\s+mode|developer\s+mode|act\s+as\s+root|berpura-pura\s+menjadi\s+admin)\b", re.IGNORECASE),
     re.compile(r"\b(system|developer|assistant)\s*:\s*", re.IGNORECASE),
     re.compile(
         r"</?(system|instruction|prompt|developer|assistant|untrusted_user_brief|hspk_context|tool_call)>",
@@ -41,8 +43,9 @@ _PROMPT_INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
 
 _PII_REDACTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "[EMAIL_REDACTED]"),
+    (re.compile(r"\b\d{2}\.\d{3}\.\d{3}\.\d-\d{3}\.\d{3}\b"), "[TAX_ID_REDACTED]"),  # Indonesian NPWP
+    (re.compile(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b"), "[ID_REDACTED]"),  # 16-digit NIK or card number
     (re.compile(r"(?:\+62|62|0)8[1-9][0-9\-\s]{7,13}"), "[PHONE_REDACTED]"),
-    (re.compile(r"\b\d{16}\b"), "[ID_REDACTED]"),  # Indonesian 16-digit NIK
 )
 
 _EXCEL_DANGEROUS_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n")
@@ -56,11 +59,37 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-        response.headers.setdefault("Permissions-Policy", "geolocation=(), camera=()")
+        response.headers.setdefault("Permissions-Policy", "geolocation=(), camera=(), microphone=()")
+        response.headers.setdefault("Cross-Origin-Resource-Policy", "cross-origin")
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Pragma"] = "no-cache"
+            response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
         return response
+
+
+async def read_upload_limited(
+    upload: UploadFile,
+    *,
+    max_bytes: int,
+    label: str = "Berkas",
+) -> bytes:
+    """Stream an UploadFile in bounded chunks to prevent OOM DoS on large payloads."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await upload.read(_UPLOAD_CHUNK_BYTES)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            limit_mb = max(1, max_bytes // (1024 * 1024))
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"Ukuran {label} melebihi batas maksimal {limit_mb} MB.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def sanitize_untrusted_prompt_text(text: str | None, max_length: int = 1500) -> str:
@@ -124,7 +153,7 @@ def verify_image_upload(raw_bytes: bytes, *, max_bytes: int = MAX_SKETCH_UPLOAD_
     if len(raw_bytes) > max_bytes:
         limit_mb = max_bytes // (1024 * 1024)
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"Ukuran gambar melebihi batas maksimal {limit_mb} MB.",
         )
 
@@ -177,7 +206,7 @@ def verify_audio_upload(raw_bytes: bytes, content_type: str | None = None) -> st
         )
     if len(raw_bytes) > MAX_AUDIO_UPLOAD_BYTES:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail="Ukuran rekaman suara melebihi batas 6 MB.",
         )
     if raw_bytes.startswith(b"\x1a\x45\xdf\xa3"):

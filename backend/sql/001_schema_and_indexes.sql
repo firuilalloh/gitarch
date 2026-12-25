@@ -49,6 +49,12 @@ CREATE TABLE IF NOT EXISTS public.projects (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
     title TEXT NOT NULL CHECK (char_length(trim(title)) BETWEEN 2 AND 140),
+    tag TEXT NOT NULL DEFAULT 'Minimalis',
+    width NUMERIC(5, 2) NOT NULL DEFAULT 6.00,
+    length NUMERIC(5, 2) NOT NULL DEFAULT 10.00,
+    rooms_count INT NOT NULL DEFAULT 0,
+    kdb NUMERIC(5, 2) NOT NULL DEFAULT 60.00,
+    layout_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     brief_text TEXT NOT NULL DEFAULT '' CHECK (char_length(brief_text) <= 3000),
     region_code TEXT NOT NULL DEFAULT 'sleman_diy' REFERENCES public.hspk_regions(code),
     lot_shape TEXT NOT NULL DEFAULT 'rectangular' CHECK (lot_shape IN ('rectangular', 'trapezoid', 'irregular_slanted')),
@@ -63,7 +69,6 @@ CREATE TABLE IF NOT EXISTS public.projects (
     custom_price_overrides_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     sketch_image_path TEXT,
     active_version_id UUID,
-    is_demo_seed BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

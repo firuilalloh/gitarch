@@ -151,7 +151,7 @@ def audit_floorplan(geometry: FloorplanGeometry) -> TropicalAuditResult:
         checks=checks,
         sun_path=_build_sun_path(lot.facing),
         architect_disclaimer=(
-            "Hasil ini merupakan pra-desain & simulasi kelayakan awal (Pre-PBG). Untuk pengurusan PBG/SIMBG resmi "
+            "Hasil ini merupakan pra-desain & kajian kelayakan awal (Pre-PBG). Untuk pengurusan PBG/SIMBG resmi "
             "dan perhitungan struktur detail, teruskan paket BoQ ke arsitek berlisensi (STRA) melalui Gerbang Persetujuan #2."
         ),
     )

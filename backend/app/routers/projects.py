@@ -2,22 +2,16 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from uuid import UUID
 
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+
+from app.core.rate_limit import client_ip_from_request, rate_limiter
 from app.core.security import sanitize_untrusted_prompt_text
+from app.core.utils import sanitize_price_overrides
 from app.data.regional_prices import resolve_region_code
 from app.dependencies.auth import AuthContext, get_auth_context
 from app.schemas.agent import ProjectCreateRequest, ProjectUpdateRequest
-
-
-def _sanitize_overrides(overrides: dict[str, int]) -> dict[str, int]:
-    cleaned: dict[str, int] = {}
-    for k, v in overrides.items():
-        key = str(k).strip().upper()[:48]
-        val = int(v)
-        if key and 0 <= val <= 1_000_000_000:
-            cleaned[key] = val
-    return cleaned
 
 
 def _build_projects_router(prefix: str) -> APIRouter:
@@ -46,9 +40,16 @@ def _build_projects_router(prefix: str) -> APIRouter:
     @router.post("", status_code=status.HTTP_201_CREATED)
     def create_project(
         payload: ProjectCreateRequest,
+        request: Request,
         ctx: AuthContext = Depends(get_auth_context),
     ) -> dict[str, object]:
         """Create a new architectural project under the user's RLS scope (synced with both Frontend & Agent columns)."""
+        rate_limiter.check(
+            f"projects:write:{ctx.user_id}:{client_ip_from_request(request)}",
+            limit=40,
+            window_seconds=300,
+            message="Terlalu banyak perubahan proyek dalam waktu singkat.",
+        )
         region_code = resolve_region_code(payload.region_code)
         w = payload.resolved_width()
         d = payload.resolved_depth()
@@ -74,7 +75,7 @@ def _build_projects_router(prefix: str) -> APIRouter:
                         "soil_type": payload.soil_type,
                         "target_budget_idr": payload.target_budget_idr,
                         "occupant_profile_json": payload.occupant_profile.model_dump(),
-                        "custom_price_overrides_json": _sanitize_overrides(payload.custom_price_overrides),
+                        "custom_price_overrides_json": sanitize_price_overrides(payload.custom_price_overrides),
                     }
                 )
                 .execute()
@@ -92,15 +93,16 @@ def _build_projects_router(prefix: str) -> APIRouter:
 
     @router.get("/{project_id}")
     def get_project_detail(
-        project_id: str,
+        project_id: UUID,
         ctx: AuthContext = Depends(get_auth_context),
     ) -> dict[str, object]:
         """Fetch project detail along with its saved floorplan versions and recent webhook dispatches."""
+        pid = str(project_id)
         try:
             proj_res = (
                 ctx.db.table("projects")
                 .select("*")
-                .eq("id", project_id)
+                .eq("id", pid)
                 .eq("user_id", ctx.user_id)
                 .execute()
             )
@@ -110,7 +112,7 @@ def _build_projects_router(prefix: str) -> APIRouter:
             vers_res = (
                 ctx.db.table("floorplan_versions")
                 .select("*")
-                .eq("project_id", project_id)
+                .eq("project_id", pid)
                 .eq("user_id", ctx.user_id)
                 .order("version_number", desc=True)
                 .execute()
@@ -118,7 +120,7 @@ def _build_projects_router(prefix: str) -> APIRouter:
             wh_res = (
                 ctx.db.table("webhook_dispatches")
                 .select("*")
-                .eq("project_id", project_id)
+                .eq("project_id", pid)
                 .eq("user_id", ctx.user_id)
                 .order("created_at", desc=True)
                 .limit(10)
@@ -139,10 +141,18 @@ def _build_projects_router(prefix: str) -> APIRouter:
 
     @router.patch("/{project_id}")
     def update_project(
-        project_id: str,
+        project_id: UUID,
         payload: ProjectUpdateRequest,
+        request: Request,
         ctx: AuthContext = Depends(get_auth_context),
     ) -> dict[str, object]:
+        rate_limiter.check(
+            f"projects:write:{ctx.user_id}:{client_ip_from_request(request)}",
+            limit=40,
+            window_seconds=300,
+            message="Terlalu banyak perubahan proyek dalam waktu singkat.",
+        )
+        pid = str(project_id)
         updates: dict[str, object] = {}
         if payload.title is not None:
             updates["title"] = sanitize_untrusted_prompt_text(payload.title, max_length=140)
@@ -171,7 +181,7 @@ def _build_projects_router(prefix: str) -> APIRouter:
         if payload.occupant_profile is not None:
             updates["occupant_profile_json"] = payload.occupant_profile.model_dump()
         if payload.custom_price_overrides is not None:
-            updates["custom_price_overrides_json"] = _sanitize_overrides(payload.custom_price_overrides)
+            updates["custom_price_overrides_json"] = sanitize_price_overrides(payload.custom_price_overrides)
 
         if not updates:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tidak ada perubahan yang dikirim.")
@@ -180,7 +190,7 @@ def _build_projects_router(prefix: str) -> APIRouter:
             res = (
                 ctx.db.table("projects")
                 .update(updates)
-                .eq("id", project_id)
+                .eq("id", pid)
                 .eq("user_id", ctx.user_id)
                 .execute()
             )
@@ -194,20 +204,28 @@ def _build_projects_router(prefix: str) -> APIRouter:
 
     @router.delete("/{project_id}", status_code=status.HTTP_200_OK)
     def delete_project(
-        project_id: str,
+        project_id: UUID,
+        request: Request,
         ctx: AuthContext = Depends(get_auth_context),
     ) -> dict[str, str]:
+        rate_limiter.check(
+            f"projects:write:{ctx.user_id}:{client_ip_from_request(request)}",
+            limit=40,
+            window_seconds=300,
+            message="Terlalu banyak perubahan proyek dalam waktu singkat.",
+        )
+        pid = str(project_id)
         try:
             check = (
                 ctx.db.table("projects")
                 .select("id")
-                .eq("id", project_id)
+                .eq("id", pid)
                 .eq("user_id", ctx.user_id)
                 .execute()
             )
             if not check.data:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Proyek tidak ditemukan.")
-            ctx.db.table("projects").delete().eq("id", project_id).eq("user_id", ctx.user_id).execute()
+            ctx.db.table("projects").delete().eq("id", pid).eq("user_id", ctx.user_id).execute()
             return {"message": "Proyek berhasil dihapus."}
         except HTTPException:
             raise

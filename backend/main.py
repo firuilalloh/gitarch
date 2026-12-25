@@ -22,7 +22,7 @@ app = FastAPI(
     description=(
         "GitArch — Agentic AI Architectural Co-Pilot Backend (Tech League 2026, GDGoC IPB). "
         "Deterministic Spatial Solver (4 Invariants), Tropical/Pre-PBG Auditor, Integer-IDR RAB AHSP, "
-        "4-Tier Free AI Gateway, 2 HITL Approval Gates, & Anti-SSRF Webhook."
+        "5-Tier Free AI Gateway, 2 HITL Approval Gates, & Anti-SSRF Webhook."
     ),
 )
 

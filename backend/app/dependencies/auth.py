@@ -72,17 +72,3 @@ def get_auth_context(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Gagal memverifikasi sesi autentikasi. Silakan masuk kembali.",
         ) from exc
-
-
-def get_current_user(ctx: AuthContext = Depends(get_auth_context)) -> Any:
-    """Backward-compatible dependency returning a lightweight user object."""
-    return type(
-        "AuthenticatedUser",
-        (),
-        {
-            "id": ctx.user_id,
-            "email": ctx.email,
-            "name": ctx.name,
-            "user_metadata": {"full_name": ctx.name},
-        },
-    )()

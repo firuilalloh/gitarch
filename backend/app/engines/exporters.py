@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 from typing import Literal
+from xml.sax.saxutils import escape as xml_escape
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -14,12 +15,9 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from app.core.security import sanitize_excel_cell
+from app.core.utils import format_idr
 from app.schemas.geometry import FloorplanGeometry
 from app.schemas.rab import RabCalculationResult, TropicalAuditResult
-
-
-def _fmt_idr(val: int) -> str:
-    return f"Rp{int(val):,}".replace(",", ".")
 
 
 def generate_pdf_dossier(
@@ -32,6 +30,7 @@ def generate_pdf_dossier(
 ) -> bytes:
     """Generate a clean 2-Mode PDF report (owner summary OR field builder spec sheet)."""
     buf = io.BytesIO()
+    safe_title = xml_escape(project_title)
     doc = SimpleDocTemplate(
         buf,
         pagesize=A4,
@@ -60,9 +59,12 @@ def generate_pdf_dossier(
     )
 
     story = [
-        Paragraph(f"GitArch — {project_title}", title_style),
-        Paragraph(f"{mode_label} | {geometry.option_label} | Wilayah: {rab.region_name}", sub_style),
-        Paragraph(geometry.summary_id, body_style),
+        Paragraph(f"GitArch — {safe_title}", title_style),
+        Paragraph(
+            f"{xml_escape(mode_label)} | {xml_escape(geometry.option_label)} | Wilayah: {xml_escape(rab.region_name)}",
+            sub_style,
+        ),
+        Paragraph(xml_escape(geometry.summary_id), body_style),
         Spacer(1, 6),
     ]
 
@@ -71,8 +73,8 @@ def generate_pdf_dossier(
     summary_rows = [
         ["Kavling & Hadap", f"{lot.width_m:.1f} x {lot.depth_m:.1f} m ({lot.width_m * lot.depth_m:.1f} m²) · Hadap {lot.facing}", "Skor Tropis / Pre-PBG", f"{audit.healthy_score}/100 ({audit.pre_pbg_status})"],
         ["KDB / Ruang Terbuka", f"KDB {audit.kdb_pct}% · Terbuka {audit.open_space_pct}%", "Arah Kiblat", f"{audit.qibla_angle_deg}° BL (Relatif {audit.qibla_relative_to_front_deg}°)"],
-        ["RAB Bangunan Tahap 1", _fmt_idr(rab.total_stage1_idr), "Rentang Aman (-10%/+15%)", f"{_fmt_idr(rab.confidence_band.low_idr)} – {_fmt_idr(rab.confidence_band.high_idr)}"],
-        ["Estimasi Tahap 2 (Lt.2)", _fmt_idr(rab.total_stage2_idr), "Ref. Tanah Kawasan (Terpisah)", f"{_fmt_idr(rab.land_estimate.land_price_per_m2_idr)}/m²"],
+        ["RAB Bangunan Tahap 1", format_idr(rab.total_stage1_idr), "Rentang Aman (-10%/+15%)", f"{format_idr(rab.confidence_band.low_idr)} – {format_idr(rab.confidence_band.high_idr)}"],
+        ["Estimasi Tahap 2 (Lt.2)", format_idr(rab.total_stage2_idr), "Ref. Tanah Kawasan (Terpisah)", f"{format_idr(rab.land_estimate.land_price_per_m2_idr)}/m²"],
     ]
     t_sum = Table(summary_rows, colWidths=[38 * mm, 52 * mm, 44 * mm, 44 * mm])
     t_sum.setStyle(
@@ -123,12 +125,12 @@ def generate_pdf_dossier(
             f"• Instalasi Listrik: {mep.electrical_points.lamps} lampu, {mep.electrical_points.sockets} stopkontak, {mep.electrical_points.ac_points} titik AC, MCB {mep.electrical_points.mcb_va} VA.",
         ]
         for line in tech_lines:
-            story.append(Paragraph(line, body_style))
+            story.append(Paragraph(xml_escape(line), body_style))
     else:
         story.append(Paragraph("Ringkasan RAB Konstruksi (AHSP Permen PUPR No. 8/2023)", h2_style))
         rab_rows = [["Kode", "Pekerjaan", "Vol", "Sat", "Harga Satuan", "Subtotal"]]
         for it in rab.items[:14]:
-            rab_rows.append([it.item_code[:16], it.name[:44], f"{it.volume:.1f}", it.unit, _fmt_idr(it.unit_price_idr), _fmt_idr(it.subtotal_idr)])
+            rab_rows.append([it.item_code[:16], it.name[:44], f"{it.volume:.1f}", it.unit, format_idr(it.unit_price_idr), format_idr(it.subtotal_idr)])
         t_rab = Table(rab_rows, colWidths=[28 * mm, 64 * mm, 14 * mm, 12 * mm, 28 * mm, 32 * mm])
         t_rab.setStyle(
             TableStyle(
@@ -146,7 +148,7 @@ def generate_pdf_dossier(
         story.append(t_rab)
 
     story.append(Spacer(1, 8))
-    story.append(Paragraph(f"<i>Catatan: {audit.architect_disclaimer}</i>", sub_style))
+    story.append(Paragraph(f"<i>Catatan: {xml_escape(audit.architect_disclaimer)}</i>", sub_style))
     doc.build(story)
     return buf.getvalue()
 

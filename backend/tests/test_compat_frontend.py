@@ -81,5 +81,37 @@ def test_cloudflare_gateway_url_normalization_and_retired_model_upgrade() -> Non
         _normalize_cf_gateway_url(f"https://gateway.ai.cloudflare.com/v1/{acct}/gitarch/", acct)
         == f"https://gateway.ai.cloudflare.com/v1/{acct}/gitarch"
     )
-    assert _resolve_cf_text_model("@cf/meta/llama-3.1-8b-instruct") == "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+    assert _resolve_cf_text_model("@cf/meta/llama-3.1-8b-instruct") == "@cf/openai/gpt-oss-120b"
+    assert _resolve_cf_text_model("@cf/google/gemma-3-12b-it") == "@cf/openai/gpt-oss-120b"
     assert _resolve_cf_text_model("@cf/meta/llama-3.3-70b-instruct-fp8-fast") == "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+
+
+def test_nvidia_and_github_models_providers_registered() -> None:
+    from app.agent.llm_gateway import _resolve_preferred_target
+    from app.core.config import get_settings
+
+    m_res = client.get("/api/gemini/models")
+    assert m_res.status_code == 200
+    ids = [opt["id"] for opt in m_res.json()["options"]]
+    assert any(i.startswith("gemini-") for i in ids)
+    assert any(i.startswith("cloudflare/@cf/openai/gpt-oss-120b") for i in ids)
+    assert any(i.startswith("cloudflare/@cf/meta/llama-3.3-70b") for i in ids)
+    assert any(i.startswith("nvidia/") for i in ids)
+    assert any(i.startswith("openrouter/") for i in ids)
+    assert any(i.startswith("github_models/") for i in ids)
+    assert not any(i.startswith("cerebras/") for i in ids)
+    assert not any(i.startswith("groq/") for i in ids)
+
+    # Every exposed option resolves cleanly through free-tier routing, while paid models are rejected/downgraded
+    cfg = get_settings()
+    for mid in ids:
+        prov, upstream = _resolve_preferred_target(mid, cfg)
+        assert prov is not None and upstream is not None
+    assert _resolve_preferred_target("openrouter/openai/gpt-4o", cfg) == ("openrouter", "openrouter/free")
+    assert _resolve_preferred_target("cloudflare/@cf/deepseek-ai/deepseek-v4.1-flash-1214", cfg) == ("cloudflare", None)
+
+    h_res = client.get("/health")
+    assert h_res.status_code == 200
+    providers = h_res.json()["ai_providers_configured"]
+    assert "nvidia" in providers and "github_models" in providers
+    assert "cerebras" not in providers and "groq" not in providers

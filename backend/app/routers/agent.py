@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 
 from app.agent.facade_renderer import render_facade_from_snapshot
-from app.agent.llm_gateway import transcribe_audio_with_groq
+from app.agent.llm_gateway import transcribe_audio
 from app.agent.orchestrator import (
     approve_dispatch_gate2,
     approve_layout_gate1,
@@ -14,7 +16,14 @@ from app.agent.orchestrator import (
     start_agent_run,
 )
 from app.core.rate_limit import client_ip_from_request, rate_limiter
-from app.core.security import MAX_SKETCH_UPLOAD_BYTES, verify_audio_upload, verify_image_upload
+from app.core.security import (
+    MAX_AUDIO_UPLOAD_BYTES,
+    MAX_SKETCH_UPLOAD_BYTES,
+    MAX_SNAPSHOT_UPLOAD_BYTES,
+    read_upload_limited,
+    verify_audio_upload,
+    verify_image_upload,
+)
 from app.dependencies.auth import AuthContext, get_auth_context
 from app.schemas.agent import (
     AgentRunCreateRequest,
@@ -53,7 +62,7 @@ async def create_multimodal_agent_run(
     sketch_file: UploadFile | None = File(default=None),
     ctx: AuthContext = Depends(get_auth_context),
 ) -> dict[str, object]:
-    """Multimodal Agentic entry supporting voice dictation (Groq Whisper) & lot sketch upload (anti-malware)."""
+    """Multimodal Agentic entry supporting voice dictation (Cloudflare Whisper) & lot sketch upload (anti-malware)."""
     ip = client_ip_from_request(request)
     rate_limiter.check(
         f"agent:multimodal:{ctx.user_id}:{ip}",
@@ -66,15 +75,19 @@ async def create_multimodal_agent_run(
     modality = "TEXT"
 
     if audio_file is not None:
-        audio_bytes = await audio_file.read()
+        audio_bytes = await read_upload_limited(
+            audio_file, max_bytes=MAX_AUDIO_UPLOAD_BYTES, label="rekaman suara"
+        )
         verify_audio_upload(audio_bytes, audio_file.content_type)
-        transcript = await transcribe_audio_with_groq(audio_bytes, audio_file.filename or "brief.webm")
+        transcript = await transcribe_audio(audio_bytes, audio_file.filename or "brief.webm")
         if transcript:
             combined_prompt = f"{combined_prompt} {transcript}".strip()
         modality = "AUDIO"
 
     if sketch_file is not None:
-        sketch_bytes = await sketch_file.read()
+        sketch_bytes = await read_upload_limited(
+            sketch_file, max_bytes=MAX_SKETCH_UPLOAD_BYTES, label="sketsa kavling"
+        )
         verify_image_upload(sketch_bytes, max_bytes=MAX_SKETCH_UPLOAD_BYTES)
         modality = "MULTIMODAL" if modality == "AUDIO" else "SKETCH_IMAGE"
 
@@ -95,28 +108,28 @@ async def create_multimodal_agent_run(
 
 @router.get("/runs/{run_id}")
 def read_agent_run(
-    run_id: str,
+    run_id: UUID,
     ctx: AuthContext = Depends(get_auth_context),
 ) -> dict[str, object]:
     """Fetch current run status, plan steps, real agent_tool_logs, and pending gate payloads."""
-    run = get_agent_run(run_id, user_id=ctx.user_id, db=ctx.db)
+    run = get_agent_run(str(run_id), user_id=ctx.user_id, db=ctx.db)
     return {"run": run}
 
 
 @router.post("/runs/{run_id}/approve-layout")
 def approve_layout(
-    run_id: str,
+    run_id: UUID,
     payload: ApproveLayoutRequest,
     ctx: AuthContext = Depends(get_auth_context),
 ) -> dict[str, object]:
     """Approval Gate #1 (HITL): Authorize committing chosen layout, VE options, & local shop price edits."""
-    run = approve_layout_gate1(run_id, payload, user_id=ctx.user_id, db=ctx.db)
+    run = approve_layout_gate1(str(run_id), payload, user_id=ctx.user_id, db=ctx.db)
     return {"run": run}
 
 
 @router.post("/runs/{run_id}/render-facade")
 async def render_facade_endpoint(
-    run_id: str,
+    run_id: UUID,
     request: Request,
     style_prompt: str = Form(default="Minimalis tropis modern Indonesia"),
     snapshot_file: UploadFile = File(...),
@@ -129,7 +142,7 @@ async def render_facade_endpoint(
         window_seconds=600,
         message="Batas Render Fasad (maks 3 kali per 10 menit) telah tercapai.",
     )
-    run = get_agent_run(run_id, user_id=ctx.user_id, db=ctx.db)
+    run = get_agent_run(str(run_id), user_id=ctx.user_id, db=ctx.db)
     ver = run.get("committed_version")
     lot_summary = "6x10 m"
     facing = "BARAT"
@@ -138,7 +151,9 @@ async def render_facade_endpoint(
         lot_summary = f"{lot.get('width_m', 6)}x{lot.get('depth_m', 10)} m"
         facing = str(lot.get("facing", "BARAT"))
 
-    raw = await snapshot_file.read()
+    raw = await read_upload_limited(
+        snapshot_file, max_bytes=MAX_SNAPSHOT_UPLOAD_BYTES, label="snapshot 3D"
+    )
     result = await render_facade_from_snapshot(
         snapshot_bytes=raw,
         style_prompt=style_prompt,
@@ -153,18 +168,18 @@ async def render_facade_endpoint(
 
 @router.post("/runs/{run_id}/request-dispatch")
 def prepare_dispatch(
-    run_id: str,
+    run_id: UUID,
     payload: RequestDispatchRequest,
     ctx: AuthContext = Depends(get_auth_context),
 ) -> dict[str, object]:
-    """Prepare Gate #2 synthetic preview (PDF 2 Mode, Excel BoQ, & RFQ Webhook target)."""
-    run = request_dispatch_gate2(run_id, payload, user_id=ctx.user_id, db=ctx.db)
+    """Prepare Gate #2 dispatch preview (PDF 2 Mode, Excel BoQ, & validated RFQ Webhook target)."""
+    run = request_dispatch_gate2(str(run_id), payload, user_id=ctx.user_id, db=ctx.db)
     return {"run": run}
 
 
 @router.post("/runs/{run_id}/approve-dispatch")
 async def approve_dispatch(
-    run_id: str,
+    run_id: UUID,
     payload: ApproveDispatchRequest,
     request: Request,
     ctx: AuthContext = Depends(get_auth_context),
@@ -177,5 +192,5 @@ async def approve_dispatch(
         window_seconds=600,
         message="Terlalu banyak permintaan pengiriman RFQ.",
     )
-    run = await approve_dispatch_gate2(run_id, payload, user_id=ctx.user_id, db=ctx.db)
+    run = await approve_dispatch_gate2(str(run_id), payload, user_id=ctx.user_id, db=ctx.db)
     return {"run": run}
