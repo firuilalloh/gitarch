@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "fluid": true,
+  "regions": ["sin1"],
+  "functions": {
+    "main.py": {
+      "maxDuration": 300,
+      "excludeFiles": "{tests/**,sql/**,.venv/**,**/__pycache__/**,**/*.pyc,.pytest_cache/**,Dockerfile,.dockerignore}"
+    }
+  }
+}
