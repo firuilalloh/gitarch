@@ -43,43 +43,63 @@ def _build_projects_router(prefix: str) -> APIRouter:
         request: Request,
         ctx: AuthContext = Depends(get_auth_context),
     ) -> dict[str, object]:
-        """Create a new architectural project under the user's RLS scope (synced with both Frontend & Agent columns)."""
+        """Create a clean draft project under the user's RLS scope (omits unset fields so DB stores NULL)."""
         rate_limiter.check(
             f"projects:write:{ctx.user_id}:{client_ip_from_request(request)}",
             limit=40,
             window_seconds=300,
             message="Terlalu banyak perubahan proyek dalam waktu singkat.",
         )
-        region_code = resolve_region_code(payload.region_code)
+        clean_title = sanitize_untrusted_prompt_text(payload.title, max_length=140)
+        if len(clean_title) < 2:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Nama proyek minimal 2 karakter.",
+            )
+
+        row: dict[str, object] = {
+            "user_id": ctx.user_id,
+            "title": clean_title,
+        }
+        if payload.tag is not None:
+            clean_tag = sanitize_untrusted_prompt_text(payload.tag, max_length=80)
+            if clean_tag:
+                row["tag"] = clean_tag
         w = payload.resolved_width()
         d = payload.resolved_depth()
+        if w is not None:
+            row["width"] = w
+            row["lot_width_m"] = w
+        if d is not None:
+            row["length"] = d
+            row["lot_depth_m"] = d
+        if payload.rooms_count is not None:
+            row["rooms_count"] = payload.rooms_count
+        if payload.kdb is not None:
+            row["kdb"] = payload.kdb
+        if payload.layout_json is not None:
+            row["layout_json"] = payload.layout_json
+        if payload.brief_text is not None:
+            clean_brief = sanitize_untrusted_prompt_text(payload.brief_text, max_length=3000)
+            if clean_brief:
+                row["brief_text"] = clean_brief
+        if payload.region_code is not None and payload.region_code.strip():
+            row["region_code"] = resolve_region_code(payload.region_code)
+        if payload.lot_shape is not None:
+            row["lot_shape"] = payload.lot_shape
+        if payload.lot_facing is not None:
+            row["lot_facing"] = payload.lot_facing
+        if payload.soil_type is not None:
+            row["soil_type"] = payload.soil_type
+        if payload.target_budget_idr is not None:
+            row["target_budget_idr"] = payload.target_budget_idr
+        if payload.occupant_profile is not None:
+            row["occupant_profile_json"] = payload.occupant_profile.model_dump()
+        if payload.custom_price_overrides is not None:
+            row["custom_price_overrides_json"] = sanitize_price_overrides(payload.custom_price_overrides)
+
         try:
-            res = (
-                ctx.db.table("projects")
-                .insert(
-                    {
-                        "user_id": ctx.user_id,
-                        "title": sanitize_untrusted_prompt_text(payload.title, max_length=140),
-                        "tag": sanitize_untrusted_prompt_text(payload.tag, max_length=80) or "Minimalis",
-                        "width": w,
-                        "length": d,
-                        "rooms_count": payload.rooms_count,
-                        "kdb": payload.kdb,
-                        "layout_json": payload.layout_json,
-                        "brief_text": sanitize_untrusted_prompt_text(payload.brief_text, max_length=3000),
-                        "region_code": region_code,
-                        "lot_shape": payload.lot_shape,
-                        "lot_width_m": w,
-                        "lot_depth_m": d,
-                        "lot_facing": payload.lot_facing,
-                        "soil_type": payload.soil_type,
-                        "target_budget_idr": payload.target_budget_idr,
-                        "occupant_profile_json": payload.occupant_profile.model_dump(),
-                        "custom_price_overrides_json": sanitize_price_overrides(payload.custom_price_overrides),
-                    }
-                )
-                .execute()
-            )
+            res = ctx.db.table("projects").insert(row).execute()
             if not res.data:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Gagal membuat proyek baru.")
             return {"project": res.data[0]}
@@ -155,13 +175,21 @@ def _build_projects_router(prefix: str) -> APIRouter:
         pid = str(project_id)
         updates: dict[str, object] = {}
         if payload.title is not None:
-            updates["title"] = sanitize_untrusted_prompt_text(payload.title, max_length=140)
+            clean_title = sanitize_untrusted_prompt_text(payload.title, max_length=140)
+            if len(clean_title) < 2:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Nama proyek minimal 2 karakter.",
+                )
+            updates["title"] = clean_title
         if payload.tag is not None:
             updates["tag"] = sanitize_untrusted_prompt_text(payload.tag, max_length=80)
         if payload.brief_text is not None:
             updates["brief_text"] = sanitize_untrusted_prompt_text(payload.brief_text, max_length=3000)
-        if payload.region_code is not None:
+        if payload.region_code is not None and payload.region_code.strip():
             updates["region_code"] = resolve_region_code(payload.region_code)
+        if payload.lot_shape is not None:
+            updates["lot_shape"] = payload.lot_shape
         new_w = payload.lot_width_m if payload.lot_width_m is not None else payload.width
         new_d = payload.lot_depth_m if payload.lot_depth_m is not None else payload.length
         if new_w is not None:
@@ -170,6 +198,10 @@ def _build_projects_router(prefix: str) -> APIRouter:
         if new_d is not None:
             updates["length"] = float(new_d)
             updates["lot_depth_m"] = float(new_d)
+        if payload.lot_facing is not None:
+            updates["lot_facing"] = payload.lot_facing
+        if payload.soil_type is not None:
+            updates["soil_type"] = payload.soil_type
         if payload.rooms_count is not None:
             updates["rooms_count"] = payload.rooms_count
         if payload.kdb is not None:

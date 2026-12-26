@@ -45,28 +45,30 @@ CREATE TABLE IF NOT EXISTS public.hspk_items (
 );
 
 -- 3. public.projects (Proyek Kavling, Profil Penghuni & Override Harga Lokal)
+-- Kolom spesifikasi sengaja nullable tanpa default paksa agar Add Project baru
+-- hanya mengisi title dan tetap kosong (NULL) sampai diskusi AI / edit Studio.
 CREATE TABLE IF NOT EXISTS public.projects (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
     title TEXT NOT NULL CHECK (char_length(trim(title)) BETWEEN 2 AND 140),
-    tag TEXT NOT NULL DEFAULT 'Minimalis',
-    width NUMERIC(5, 2) NOT NULL DEFAULT 6.00,
-    length NUMERIC(5, 2) NOT NULL DEFAULT 10.00,
-    rooms_count INT NOT NULL DEFAULT 0,
-    kdb NUMERIC(5, 2) NOT NULL DEFAULT 60.00,
-    layout_json JSONB NOT NULL DEFAULT '{}'::jsonb,
-    brief_text TEXT NOT NULL DEFAULT '' CHECK (char_length(brief_text) <= 3000),
-    region_code TEXT NOT NULL DEFAULT 'sleman_diy' REFERENCES public.hspk_regions(code),
-    lot_shape TEXT NOT NULL DEFAULT 'rectangular' CHECK (lot_shape IN ('rectangular', 'trapezoid', 'irregular_slanted')),
-    lot_width_m NUMERIC(5, 2) NOT NULL DEFAULT 6.00 CHECK (lot_width_m BETWEEN 4.00 AND 20.00),
-    lot_depth_m NUMERIC(5, 2) NOT NULL DEFAULT 10.00 CHECK (lot_depth_m BETWEEN 6.00 AND 30.00),
-    lot_facing TEXT NOT NULL DEFAULT 'BARAT' CHECK (lot_facing IN (
+    tag TEXT,
+    width NUMERIC(5, 2),
+    length NUMERIC(5, 2),
+    rooms_count INT CHECK (rooms_count IS NULL OR rooms_count >= 0),
+    kdb NUMERIC(5, 2),
+    layout_json JSONB,
+    brief_text TEXT CHECK (brief_text IS NULL OR char_length(brief_text) <= 3000),
+    region_code TEXT REFERENCES public.hspk_regions(code),
+    lot_shape TEXT CHECK (lot_shape IS NULL OR lot_shape IN ('rectangular', 'trapezoid', 'irregular_slanted')),
+    lot_width_m NUMERIC(5, 2) CHECK (lot_width_m IS NULL OR lot_width_m BETWEEN 4.00 AND 20.00),
+    lot_depth_m NUMERIC(5, 2) CHECK (lot_depth_m IS NULL OR lot_depth_m BETWEEN 6.00 AND 30.00),
+    lot_facing TEXT CHECK (lot_facing IS NULL OR lot_facing IN (
         'UTARA', 'TIMUR', 'SELATAN', 'BARAT', 'TIMUR_LAUT', 'TENGGARA', 'BARAT_DAYA', 'BARAT_LAUT'
     )),
-    soil_type TEXT NOT NULL DEFAULT 'DATAR_KERAS' CHECK (soil_type IN ('DATAR_KERAS', 'TANAH_URUGAN', 'LAHAN_MIRING')),
-    target_budget_idr BIGINT NOT NULL DEFAULT 180000000 CHECK (target_budget_idr BETWEEN 50000000 AND 5000000000),
-    occupant_profile_json JSONB NOT NULL DEFAULT '{}'::jsonb,
-    custom_price_overrides_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    soil_type TEXT CHECK (soil_type IS NULL OR soil_type IN ('DATAR_KERAS', 'TANAH_URUGAN', 'LAHAN_MIRING')),
+    target_budget_idr BIGINT CHECK (target_budget_idr IS NULL OR target_budget_idr BETWEEN 50000000 AND 5000000000),
+    occupant_profile_json JSONB,
+    custom_price_overrides_json JSONB,
     sketch_image_path TEXT,
     active_version_id UUID,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),

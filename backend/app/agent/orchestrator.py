@@ -616,13 +616,26 @@ def approve_layout_gate1(
                     "approved_at": decided_at,
                 }
             ).eq("id", version_id).eq("user_id", user_id).execute()
+            approved_budget = int(brief_dict.get("target_budget_idr") or final_rab.total_stage1_idr or 180_000_000)
+            approved_budget = max(50_000_000, min(5_000_000_000, approved_budget))
             db.table("projects").update(
                 {
                     "active_version_id": version_id,
+                    "tag": f"Tipe {int(round(built_area_stage1))} • {geometry.option_label[:32]}",
+                    "width": geometry.lot.width_m,
+                    "length": geometry.lot.depth_m,
+                    "lot_width_m": geometry.lot.width_m,
+                    "lot_depth_m": geometry.lot.depth_m,
+                    "lot_shape": geometry.lot.shape,
+                    "lot_facing": geometry.lot.facing,
+                    "soil_type": geometry.lot.soil_type,
+                    "region_code": region_code,
+                    "target_budget_idr": approved_budget,
+                    "brief_text": str(run_state.get("goal_prompt") or "")[:3000],
+                    "occupant_profile_json": occupant_prof.model_dump(),
                     "rooms_count": len(floor1_rooms),
                     "kdb": final_audit.kdb_pct,
                     "layout_json": legacy_layout_dict,
-                    "tag": f"Tipe {int(round(built_area_stage1))} • {geometry.option_label[:32]}",
                     "custom_price_overrides_json": clean_overrides,
                 }
             ).eq("id", run_state["project_id"]).eq("user_id", user_id).execute()

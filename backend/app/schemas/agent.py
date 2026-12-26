@@ -6,7 +6,7 @@ import json
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.geometry import CardinalFacing, LotShape, OccupantProfile, OptionCode, SoilType
 
@@ -22,51 +22,101 @@ def _validate_layout_json_size(value: dict[str, Any] | None) -> dict[str, Any] |
 
 
 class ProjectCreateRequest(BaseModel):
+    """Create a blank draft project (only `title` required; all spec fields stay NULL until Studio/AI fills them)."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "title": "Rumah Tropis Keluarga",
+            }
+        }
+    )
+
     title: str = Field(min_length=2, max_length=140)
-    tag: str = Field(default="Minimalis", max_length=80)
-    brief_text: str = Field(default="", max_length=3000)
-    region_code: str = Field(default="sleman_diy")
-    lot_shape: LotShape = "rectangular"
+    tag: str | None = Field(default=None, max_length=80)
+    brief_text: str | None = Field(default=None, max_length=3000)
+    region_code: str | None = None
+    lot_shape: LotShape | None = None
     lot_width_m: float | None = Field(default=None, ge=4.0, le=20.0)
     lot_depth_m: float | None = Field(default=None, ge=6.0, le=30.0)
     width: float | None = Field(default=None, ge=4.0, le=20.0)
     length: float | None = Field(default=None, ge=6.0, le=30.0)
-    lot_facing: CardinalFacing = "BARAT"
-    soil_type: SoilType = "DATAR_KERAS"
-    target_budget_idr: int = Field(default=180_000_000, ge=50_000_000, le=5_000_000_000)
-    rooms_count: int = Field(default=0, ge=0, le=50)
-    kdb: float = Field(default=60.0, ge=10.0, le=100.0)
-    layout_json: dict[str, Any] = Field(default_factory=dict)
-    occupant_profile: OccupantProfile = Field(default_factory=OccupantProfile)
-    custom_price_overrides: dict[str, int] = Field(default_factory=dict)
+    lot_facing: CardinalFacing | None = None
+    soil_type: SoilType | None = None
+    target_budget_idr: int | None = Field(default=None, ge=50_000_000, le=5_000_000_000)
+    rooms_count: int | None = Field(default=None, ge=0, le=50)
+    kdb: float | None = Field(default=None, ge=10.0, le=100.0)
+    layout_json: dict[str, Any] | None = None
+    occupant_profile: OccupantProfile | None = None
+    custom_price_overrides: dict[str, int] | None = None
+
+    @field_validator("title")
+    @classmethod
+    def check_title_non_blank(cls, v: str) -> str:
+        cleaned = v.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Nama proyek minimal 2 karakter.")
+        return cleaned
 
     @field_validator("layout_json")
     @classmethod
-    def check_layout_size(cls, v: dict[str, Any]) -> dict[str, Any]:
-        return _validate_layout_json_size(v) or {}
+    def check_layout_size(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        return _validate_layout_json_size(v)
 
-    def resolved_width(self) -> float:
-        return float(self.lot_width_m if self.lot_width_m is not None else (self.width if self.width is not None else 6.0))
+    def resolved_width(self) -> float | None:
+        val = self.lot_width_m if self.lot_width_m is not None else self.width
+        return float(val) if val is not None else None
 
-    def resolved_depth(self) -> float:
-        return float(self.lot_depth_m if self.lot_depth_m is not None else (self.length if self.length is not None else 10.0))
+    def resolved_depth(self) -> float | None:
+        val = self.lot_depth_m if self.lot_depth_m is not None else self.length
+        return float(val) if val is not None else None
 
 
 class ProjectUpdateRequest(BaseModel):
+    """Partial project update used from Studio after AI discussion or manual edits."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "tag": "Tropis Modern",
+                "region_code": "sleman_diy",
+                "lot_width_m": 7.0,
+                "lot_depth_m": 12.0,
+                "lot_facing": "TIMUR",
+                "target_budget_idr": 250_000_000,
+                "rooms_count": 8,
+                "kdb": 58.5,
+            }
+        }
+    )
+
     title: str | None = Field(default=None, min_length=2, max_length=140)
     tag: str | None = Field(default=None, max_length=80)
     brief_text: str | None = Field(default=None, max_length=3000)
     region_code: str | None = None
+    lot_shape: LotShape | None = None
     lot_width_m: float | None = Field(default=None, ge=4.0, le=20.0)
     lot_depth_m: float | None = Field(default=None, ge=6.0, le=30.0)
     width: float | None = Field(default=None, ge=4.0, le=20.0)
     length: float | None = Field(default=None, ge=6.0, le=30.0)
+    lot_facing: CardinalFacing | None = None
+    soil_type: SoilType | None = None
     rooms_count: int | None = Field(default=None, ge=0, le=50)
     kdb: float | None = Field(default=None, ge=10.0, le=100.0)
     layout_json: dict[str, Any] | None = None
     target_budget_idr: int | None = Field(default=None, ge=50_000_000, le=5_000_000_000)
     occupant_profile: OccupantProfile | None = None
     custom_price_overrides: dict[str, int] | None = None
+
+    @field_validator("title")
+    @classmethod
+    def check_title_non_blank(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Nama proyek minimal 2 karakter.")
+        return cleaned
 
     @field_validator("layout_json")
     @classmethod
