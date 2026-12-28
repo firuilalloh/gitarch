@@ -15,9 +15,25 @@ const emit = defineEmits(['update:input', 'update:selectedModel', 'generate', 's
 const chatDraft = ref('')
 const lastPrompt = ref('')
 
+const facilityOptions = [
+  { key: 'ruangKeluarga', label: 'Ruang keluarga' },
+  { key: 'teras', label: 'Teras' },
+  { key: 'garasi', label: 'Garasi' },
+  { key: 'mushola', label: 'Mushola' },
+]
+
 const activeModelLabel = computed(
   () => props.modelOptions.find((option) => option.id === props.selectedModel)?.label || 'Gemini',
 )
+
+const lotAreaLabel = computed(() => {
+  if (props.input.lebar === null || props.input.lebar === undefined) return '—'
+  if (props.input.panjang === null || props.input.panjang === undefined) return '—'
+  const width = Number(props.input.lebar)
+  const length = Number(props.input.panjang)
+  if (!Number.isFinite(width) || !Number.isFinite(length) || width <= 0 || length <= 0) return '—'
+  return `${(width * length).toFixed(0)} m²`
+})
 
 function updateModel(event) {
   emit('update:selectedModel', event.target.value)
@@ -40,8 +56,17 @@ function sendPrompt() {
 }
 
 function updateField(field, event) {
-  const value = event.target.type === 'number' ? Number(event.target.value) : event.target.value
-  emit('update:input', { ...props.input, [field]: value })
+  const target = event.target
+  if (target.type === 'number' || field === 'kamarTidur' || field === 'kamarMandi') {
+    const value = target.value === '' ? null : Number(target.value)
+    emit('update:input', { ...props.input, [field]: value })
+    return
+  }
+  emit('update:input', { ...props.input, [field]: target.value })
+}
+
+function updateCheckbox(field, event) {
+  emit('update:input', { ...props.input, [field]: event.target.checked })
 }
 </script>
 
@@ -108,12 +133,13 @@ function updateField(field, event) {
               class="flex h-9 min-w-0 items-center rounded-lg border border-studio-line bg-studio-tint px-2.5"
             >
               <input
-                class="min-w-0 w-0 flex-1 bg-transparent pr-1 text-[12px] font-semibold tabular-nums text-studio-ink outline-none"
-                :value="input.lebar"
+                class="min-w-0 w-0 flex-1 bg-transparent pr-1 text-[12px] font-semibold tabular-nums text-studio-ink outline-none placeholder:text-studio-muted/50"
+                :value="input.lebar ?? ''"
                 type="number"
-                min="3"
-                max="30"
+                min="4"
+                max="20"
                 step="0.5"
+                placeholder="6"
                 @input="updateField('lebar', $event)"
               />
               <small class="shrink-0 text-[10px] text-studio-muted/70">m</small>
@@ -126,12 +152,13 @@ function updateField(field, event) {
               class="flex h-9 min-w-0 items-center rounded-lg border border-studio-line bg-studio-tint px-2.5"
             >
               <input
-                class="min-w-0 w-0 flex-1 bg-transparent pr-1 text-[12px] font-semibold tabular-nums text-studio-ink outline-none"
-                :value="input.panjang"
+                class="min-w-0 w-0 flex-1 bg-transparent pr-1 text-[12px] font-semibold tabular-nums text-studio-ink outline-none placeholder:text-studio-muted/50"
+                :value="input.panjang ?? ''"
                 type="number"
-                min="5"
-                max="50"
+                min="6"
+                max="30"
                 step="0.5"
+                placeholder="10"
                 @input="updateField('panjang', $event)"
               />
               <small class="shrink-0 text-[10px] text-studio-muted/70">m</small>
@@ -142,9 +169,9 @@ function updateField(field, event) {
           class="mt-2 flex items-center rounded-lg bg-studio-tint px-2.5 py-1.5 text-[9px] text-studio-muted"
         >
           <Map :size="12" :stroke-width="1.75" class="mr-1.5 text-studio-accent" /> Luas lahan
-          <strong class="ml-auto text-[11px] tabular-nums text-studio-ink"
-            >{{ (Number(input.lebar) * Number(input.panjang) || 0).toFixed(0) }} m²</strong
-          >
+          <strong class="ml-auto text-[11px] tabular-nums text-studio-ink">{{
+            lotAreaLabel
+          }}</strong>
         </div>
       </section>
 
@@ -168,10 +195,11 @@ function updateField(field, event) {
             <BedDouble :size="13" :stroke-width="1.75" class="mr-2 text-studio-accent" />
             <select
               class="min-w-0 flex-1 appearance-none bg-transparent text-[11px] font-medium text-studio-ink outline-none"
-              :value="input.kamarTidur"
+              :value="input.kamarTidur ?? ''"
               @change="updateField('kamarTidur', $event)"
             >
-              <option v-for="n in 6" :key="n" :value="n">{{ n }} kamar</option>
+              <option value="" disabled>Belum ditentukan</option>
+              <option v-for="n in 5" :key="n" :value="n">{{ n }} kamar</option>
             </select>
             <ChevronDown :size="13" :stroke-width="1.75" class="text-studio-muted/70" />
           </div>
@@ -184,14 +212,35 @@ function updateField(field, event) {
             <Bath :size="13" :stroke-width="1.75" class="mr-2 text-studio-accent" />
             <select
               class="min-w-0 flex-1 appearance-none bg-transparent text-[11px] font-medium text-studio-ink outline-none"
-              :value="input.kamarMandi"
+              :value="input.kamarMandi ?? ''"
               @change="updateField('kamarMandi', $event)"
             >
-              <option v-for="n in 4" :key="n" :value="n">{{ n }} kamar mandi</option>
+              <option value="" disabled>Belum ditentukan</option>
+              <option v-for="n in 3" :key="n" :value="n">{{ n }} kamar mandi</option>
             </select>
             <ChevronDown :size="13" :stroke-width="1.75" class="text-studio-muted/70" />
           </div>
         </label>
+
+        <fieldset class="mt-3 border-t border-studio-line pt-2.5">
+          <legend class="text-[9px] text-studio-muted/70">Fasilitas tambahan</legend>
+          <div class="mt-2 grid grid-cols-2 gap-1.5">
+            <label
+              v-for="item in facilityOptions"
+              :key="item.key"
+              class="flex cursor-pointer items-center gap-2 rounded-lg border border-studio-line bg-studio-tint px-2 py-1.5 text-[10px] font-medium text-studio-ink/80 transition hover:border-studio-accent/40"
+            >
+              <input
+                type="checkbox"
+                class="size-3.5 shrink-0 accent-studio-accent"
+                :checked="Boolean(input[item.key])"
+                :disabled="busy"
+                @change="updateCheckbox(item.key, $event)"
+              />
+              <span>{{ item.label }}</span>
+            </label>
+          </div>
+        </fieldset>
       </section>
 
       <div

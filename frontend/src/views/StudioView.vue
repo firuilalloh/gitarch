@@ -7,6 +7,7 @@ import StudioSidebar from '../components/studio/StudioSidebar.vue'
 import WorkspaceOverview from '../components/studio/WorkspaceOverview.vue'
 import { presets } from '../data/presets.js'
 import { useStudio } from '../composables/useStudio.js'
+import { fetchProject } from '../services/projectsApi.js'
 
 const props = defineProps({
   id: {
@@ -20,6 +21,8 @@ const {
   layout,
   selectedId,
   selectedRoom,
+  projectTitle,
+  loadProject,
   busy,
   elapsedSeconds,
   assistantReply,
@@ -37,14 +40,22 @@ const {
   selectRoom,
   generate,
   exportCurrentPlan,
-} = useStudio()
+} = useStudio({ empty: true })
 
 const xray = ref(false)
 const roof = ref(false)
+const projectLoading = ref(true)
+const projectError = ref('')
 
-onMounted(() => {
-  // Nanti di sini panggil API backend untuk load project berdasarkan props.id
-  console.log('Load project ID:', props.id)
+onMounted(async () => {
+  try {
+    const result = await fetchProject(props.id)
+    loadProject(result.project)
+  } catch (error) {
+    projectError.value = error.message || 'Project tidak dapat dimuat.'
+  } finally {
+    projectLoading.value = false
+  }
 })
 </script>
 
@@ -71,6 +82,7 @@ onMounted(() => {
 
       <section class="min-w-0 min-h-0 flex flex-col gap-3.5">
         <WorkspaceOverview
+          :project-title="projectTitle"
           :custom-plan="customPlan"
           :total-area="totalArea"
           :lot-width="layout.kavling.lebar"
@@ -89,6 +101,8 @@ onMounted(() => {
           :selected-id="selectedId"
           :xray="xray"
           :roof="roof"
+          :loading="projectLoading"
+          :error="projectError"
           @select-room="selectRoom"
           @toggle-xray="xray = !xray"
           @toggle-roof="roof = !roof"

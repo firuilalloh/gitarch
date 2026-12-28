@@ -10,10 +10,11 @@ import {
 } from 'lucide-vue-next'
 
 defineProps({
+  projectTitle: { type: String, default: '' },
   customPlan: Boolean,
-  totalArea: Number,
-  lotWidth: Number,
-  lotLength: Number,
+  totalArea: { type: Number, default: 0 },
+  lotWidth: { type: Number, default: null },
+  lotLength: { type: Number, default: null },
   builtArea: Number,
   gardenArea: Number,
   kdb: Number,
@@ -30,7 +31,7 @@ const emit = defineEmits(['export'])
       <div>
         <div class="flex items-center gap-2.5">
           <h2 class="text-[22px] font-bold tracking-tight text-studio-ink">
-            {{ customPlan ? 'AI Generated Residence' : 'Small Family Residence' }}
+            {{ projectTitle || (customPlan ? 'AI Generated Residence' : 'Small Family Residence') }}
           </h2>
         </div>
       </div>
@@ -62,12 +63,16 @@ const emit = defineEmits(['export'])
           <p class="text-[9px] font-semibold uppercase tracking-wider text-studio-muted/70">
             Luas lahan
           </p>
-          <strong class="mt-0.5 block text-[20px] font-bold tabular-nums text-studio-ink"
-            >{{ totalArea.toFixed(0) }} <small class="text-[11px] font-medium">m²</small></strong
-          >
-          <small class="mt-0.5 text-[9px] text-studio-muted/70"
-            >{{ lotWidth }} × {{ lotLength }} m</small
-          >
+          <strong class="mt-0.5 block text-[20px] font-bold tabular-nums text-studio-ink">
+            <template v-if="totalArea > 0"
+              >{{ totalArea.toFixed(0) }}
+              <small class="text-[11px] font-medium">m²</small></template
+            >
+            <template v-else>—</template>
+          </strong>
+          <small class="mt-0.5 text-[9px] text-studio-muted/70">{{
+            lotWidth && lotLength ? `${lotWidth} × ${lotLength} m` : 'Belum diatur'
+          }}</small>
         </div>
       </article>
       <article

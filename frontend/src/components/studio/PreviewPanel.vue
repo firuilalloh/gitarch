@@ -1,5 +1,5 @@
 <script setup>
-import { defineAsyncComponent, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { ArrowDownToLine, Map, Rotate3D } from 'lucide-vue-next'
 import FloorPlan2D from './FloorPlan2D.vue'
 
@@ -7,13 +7,20 @@ const Scene3D = defineAsyncComponent(() => import('./Scene3D.vue'))
 const mode = ref('2d')
 const showDimensions = ref(true)
 
-defineProps({
+const props = defineProps({
   layout: { type: Object, required: true },
   selectedId: { type: String, default: null },
   xray: Boolean,
   roof: Boolean,
+  loading: Boolean,
+  error: { type: String, default: '' },
 })
 const emit = defineEmits(['select-room', 'toggle-xray', 'toggle-roof', 'export'])
+
+const hasRooms = computed(() => {
+  const rooms = props.layout?.ruangan
+  return Array.isArray(rooms) && rooms.length > 0
+})
 </script>
 
 <template>
@@ -101,13 +108,13 @@ const emit = defineEmits(['select-room', 'toggle-xray', 'toggle-roof', 'export']
       class="relative mx-3 min-h-0 flex-1 overflow-hidden rounded-xl border border-studio-line bg-studio-tint"
     >
       <FloorPlan2D
-        v-if="mode === '2d'"
+        v-if="mode === '2d' && hasRooms"
         :layout="layout"
         :selected-id="selectedId"
         @select="emit('select-room', $event)"
       />
       <Scene3D
-        v-else
+        v-else-if="mode === '3d' && hasRooms"
         :layout="layout"
         :selected-id="selectedId"
         :show-dimensions="showDimensions"
@@ -115,6 +122,32 @@ const emit = defineEmits(['select-room', 'toggle-xray', 'toggle-roof', 'export']
         :roof="roof"
       />
       <div
+        v-else-if="loading"
+        class="flex h-full flex-col items-center justify-center p-8 text-center"
+        aria-live="polite"
+      >
+        <p class="text-sm text-studio-muted">Memuat project...</p>
+      </div>
+      <div
+        v-else-if="error"
+        class="flex h-full flex-col items-center justify-center p-8 text-center"
+        aria-live="polite"
+      >
+        <p class="max-w-sm text-sm text-red-600">{{ error }}</p>
+      </div>
+      <div
+        v-else
+        class="flex h-full flex-col items-center justify-center p-8 text-center"
+        aria-live="polite"
+      >
+        <h1 class="text-lg font-semibold text-studio-ink">Denah rumah masih kosong</h1>
+        <p class="mt-2 max-w-sm text-sm leading-6 text-studio-muted">
+          Ceritakan kebutuhan rumahmu di Archi AI. Denah 2D dan pratinjau 3D akan muncul setelah
+          kamu membuat rancangan.
+        </p>
+      </div>
+      <div
+        v-if="hasRooms"
         class="absolute left-3 top-3 flex items-center gap-2 rounded-lg border border-studio-line bg-studio-surface/95 px-2.5 py-1.5 text-[9px] font-medium text-studio-muted shadow-sm"
       >
         <span class="size-1.5 rounded-full bg-emerald-500"></span>{{ layout.kavling.lebar }} ×
