@@ -89,33 +89,55 @@ async def generate_layout_compat(
         rab,
         occupant_profile=brief.occupant_profile,
         lead_contributors=list(collab_meta.get("contributors") or []),
+        reasoning_mode=payload.model or "auto",
     )
 
     rab_rp = format_idr(rab.total_stage1_idr)
-    extra_warn = (
-        " [Peringatan: teks tidak biasa diabaikan, ukuran & estimasi dikunci mesin deterministik.]"
-        if injection
-        else ""
-    )
+    f1_rooms = selected.floors[0].rooms
+    living_room = next((r for r in f1_rooms if r.room_type == "LIVING"), None)
+    living_note = f"Ruang Tamu & Keluarga ({living_room.w * living_room.h:.1f} m²)" if living_room else "area publik"
+    bed_count = sum(1 for r in f1_rooms if r.room_type == "BEDROOM")
+    bath_count = sum(1 for r in f1_rooms if r.room_type == "BATHROOM")
 
-    if advisory.get("roles"):
-        build_note = f"{advisory['buildability_review']} " if advisory.get("buildability_review") else ""
-        analysis = (
-            f"{advisory['executive_summary']} "
-            f"{advisory['tropical_strategy']} "
-            f"{advisory['budget_strategy']} "
-            f"{build_note}"
-            f"Data Terkunci — Skor Tropis {audit.healthy_score}/100 (Pre-PBG: {audit.pre_pbg_status}, KDB {audit.kdb_pct}%), "
-            f"Estimasi RAB Tahap 1 ({rab.region_name}): {rab_rp}.{extra_warn}"
-        )
-    else:
-        analysis = (
-            f"{selected.summary_id} "
-            f"Skor Tropis {audit.healthy_score}/100 (Pre-PBG: {audit.pre_pbg_status}, KDB {audit.kdb_pct}%). "
-            f"Estimasi RAB Tahap 1 ({rab.region_name}): {rab_rp}.{extra_warn}"
-        )
+    intro = str(advisory.get("executive_summary") or selected.summary_id).strip()
+    points: list[str] = [
+        (
+            f"Zonasi & Privasi: {living_note} terhubung langsung ke Teras Depan dan Dapur terbuka; "
+            f"{bed_count} kamar tidur & {bath_count} KM/WC kompak terisolasi melalui Koridor Utama tanpa pintu keluar pada ruang privat."
+        ),
+    ]
+    tropical_txt = str(advisory.get("tropical_strategy") or "").strip()
+    if tropical_txt:
+        points.append(f"Iklim & Sirkulasi: {tropical_txt}")
+
+    budget_parts = [
+        str(advisory.get("budget_strategy") or "").strip(),
+        str(advisory.get("ve_priority_tip") or "").strip(),
+    ]
+    budget_txt = " ".join(p for p in budget_parts if p)
+    if budget_txt:
+        points.append(f"Anggaran & Efisiensi: {budget_txt}")
+
+    build_txt = str(advisory.get("buildability_review") or "").strip()
+    if build_txt:
+        points.append(f"Struktur & MEP: {build_txt}")
+
+    points.append(
+        f"Data Terkunci: Skor Kesehatan {audit.healthy_score}/100 (Pre-PBG: {audit.pre_pbg_status}) · "
+        f"KDB {audit.kdb_pct}% · Ruang Terbuka {audit.open_space_pct}% · "
+        f"Estimasi RAB Tahap 1 ({rab.region_name}): {rab_rp}."
+    )
+    if injection:
+        points.append("Keamanan: pola instruksi tidak biasa diabaikan; ukuran ruang & RAB dikunci mesin deterministik.")
+
+    bullets_block = "\n".join(f"• {pt}" for pt in points)
+    analysis = f"{intro}\n\n{bullets_block}"
 
     contributors = advisory.get("contributors") or [model_used]
     response.headers["X-Gemini-Model"] = model_used
     response.headers["X-AI-Collaboration"] = ", ".join(str(c) for c in contributors[:5])
-    return to_frontend_legacy_layout(selected, custom_analysis=analysis)
+    return to_frontend_legacy_layout(
+        selected,
+        custom_analysis=analysis,
+        analysis_points=points,
+    )

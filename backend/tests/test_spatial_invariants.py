@@ -9,13 +9,17 @@ from app.schemas.geometry import OccupantProfile, ParsedBrief
 
 
 @pytest.mark.parametrize(
-    "width,depth,shape,elderly,mushola,beds",
+    "width,depth,shape,elderly,mushola,beds,baths,has_car",
     [
-        (5.0, 10.0, "rectangular", False, False, 2),
-        (6.0, 10.0, "rectangular", True, True, 2),
-        (7.0, 12.0, "rectangular", True, True, 3),
-        (8.0, 14.0, "trapezoid", False, True, 3),
-        (6.5, 11.0, "irregular_slanted", True, False, 2),
+        (4.5, 8.0, "rectangular", False, False, 1, 1, False),
+        (5.0, 10.0, "rectangular", False, False, 2, 1, True),
+        (6.0, 10.0, "rectangular", True, True, 2, 1, True),
+        (6.0, 10.0, "rectangular", False, False, 2, 1, False),
+        (6.5, 11.0, "irregular_slanted", True, False, 2, 1, True),
+        (7.0, 12.0, "rectangular", True, True, 3, 1, True),
+        (8.0, 12.0, "rectangular", False, True, 3, 2, True),
+        (8.0, 14.0, "trapezoid", False, True, 3, 2, True),
+        (12.0, 18.0, "rectangular", True, True, 4, 2, True),
     ],
 )
 def test_four_invariants_pass_across_all_three_options(
@@ -25,6 +29,8 @@ def test_four_invariants_pass_across_all_three_options(
     elderly: bool,
     mushola: bool,
     beds: int,
+    baths: int,
+    has_car: bool,
 ) -> None:
     brief = ParsedBrief(
         title="Uji Invariant Geometri",
@@ -38,9 +44,9 @@ def test_four_invariants_pass_across_all_three_options(
         occupant_profile=OccupantProfile(
             elderly_friendly=elderly,
             include_mushola=mushola,
-            has_car=True,
+            has_car=has_car,
             bedrooms_stage1=beds,
-            bathrooms_stage1=1,
+            bathrooms_stage1=baths,
             plan_stage2=True,
         ),
     )
@@ -60,6 +66,15 @@ def test_four_invariants_pass_across_all_three_options(
         assert inv.vertical_stair_aligned is True
         assert inv.max_column_span_m <= 4.05
         assert inv.all_passed is True
+
+        # Architectural sanity: every floor 1 bathroom must have a high transom vent (boven) and compact size
+        f1 = geom.floors[0]
+        bath_ids = {r.id for r in f1.rooms if r.room_type == "BATHROOM"}
+        vent_room_ids = {op.room_id for op in f1.openings if op.type == "vent"}
+        assert bath_ids.issubset(vent_room_ids)
+        assert all((r.w * r.h) <= 6.2 for r in f1.rooms if r.room_type == "BATHROOM")
+        if len(geom.floors) >= 2:
+            assert len(geom.stairs) >= 1
 
         if shape in ("trapezoid", "irregular_slanted"):
             assert geom.lot.trapezoid_note is not None

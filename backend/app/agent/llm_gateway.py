@@ -285,12 +285,35 @@ def _format_nvidia_id(model_name: str) -> str:
     return model_name if model_name.startswith("nvidia/") else f"nvidia/{model_name}"
 
 
+def _normalize_reasoning_mode(preferred_model: str | None) -> str:
+    """Resolve user-selected mode ('auto' | 'fast' | 'thinking') from dropdown or legacy model ID."""
+    lower = (preferred_model or "").strip().lower()
+    if lower in ("auto", "fast", "thinking"):
+        return lower
+    if any(k in lower for k in ("flash-lite", "fast", "lightning")):
+        return "fast"
+    if any(k in lower for k in ("reasoning", "120b", "qwen3.8", "super")):
+        return "thinking"
+    return "auto"
+
+
 def _resolve_preferred_target(preferred_model: str, cfg: Settings) -> tuple[str | None, str | None]:
-    """Validate & map a Frontend dropdown model ID to (provider, upstream_model) within free-tier allowlists."""
+    """Validate & map a Frontend dropdown mode/model ID to (provider, upstream_model) within free-tier allowlists."""
     cleaned = (preferred_model or "").strip()
     if not cleaned or len(cleaned) > 120:
         return None, None
     lower = cleaned.lower()
+
+    if lower == "auto":
+        return "gemini", cfg.gemini_model
+    if lower == "fast":
+        return "gemini", cfg.gemini_fallback_model
+    if lower == "thinking":
+        if _is_provider_configured("nvidia", cfg):
+            return "nvidia", cfg.nvidia_model
+        if _is_provider_configured("cloudflare", cfg):
+            return "cloudflare", "@cf/openai/gpt-oss-120b"
+        return "gemini", cfg.gemini_model
 
     if lower.startswith("gemini-"):
         allowed = _GEMINI_ALLOWED_FREE | {cfg.gemini_model, cfg.gemini_fallback_model}
@@ -325,97 +348,26 @@ def _resolve_preferred_target(preferred_model: str, cfg: Settings) -> tuple[str 
 
 
 def get_available_model_options(settings: Settings | None = None) -> dict[str, Any]:
-    """Return curated best free flagship models across all 5 providers (exact layoutApi.js contract)."""
-    cfg = settings or get_settings()
-
-    catalog: list[dict[str, str]] = [
+    """Return 3 unified Multi-Provider AI modes: Auto, Fast, and Thinking (layoutApi.js contract)."""
+    _ = settings or get_settings()
+    options: list[dict[str, str]] = [
         {
-            "id": cfg.gemini_model,
-            "label": "Gemini 4 Helium" if cfg.gemini_model == "gemini-4-helium" else cfg.gemini_model,
-            "description": "Lead Architect Google Gemini 4 berkolaborasi paralel dengan Cloudflare 70B/120B, NVIDIA 120B, & OpenRouter.",
+            "id": "auto",
+            "label": "Auto",
+            "description": "Kolaborasi seimbang seluruh 5 provider AI (arsitek, biaya/VE, & struktur MEP) secara paralel.",
         },
         {
-            "id": cfg.gemini_fallback_model,
-            "label": (
-                "Gemini 3.5 Flash Lite"
-                if cfg.gemini_fallback_model == "gemini-3.5-flash-lite"
-                else cfg.gemini_fallback_model
-            ),
-            "description": "Respons kilat ~1 detik dengan kolaborasi konsultan AI otomatis.",
+            "id": "fast",
+            "label": "Fast",
+            "description": "Mode respons cepat dengan inferensi ringan paralel untuk iterasi denah instan.",
         },
         {
-            "id": "gemini-3.1-flash-lite",
-            "label": "Gemini 3.1 Flash Lite",
-            "description": "Cadangan stabil Google AI Studio bebas antrean jam sibuk.",
-        },
-        {
-            "id": "cloudflare/@cf/openai/gpt-oss-120b",
-            "label": "GPT-OSS 120B",
-            "description": "Model open-weights flagship 120B gratis di edge Cloudflare Workers AI.",
-        },
-        {
-            "id": "cloudflare/@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-            "label": "Llama 3.3 70B Fast",
-            "description": "Inferensi 70B ultra-cepat (~1.8 detik) di Cloudflare Free Tier.",
-        },
-        {
-            "id": "cloudflare/@cf/meta/llama-4-scout-17b-16e-instruct",
-            "label": "Llama 4 Scout",
-            "description": "Arsitektur Meta Llama 4 Scout gratis yang responsif di Cloudflare.",
-        },
-        {
-            "id": "cloudflare/@cf/qwen/qwen3.8-27b",
-            "label": "Qwen 3.8 27B",
-            "description": "Model Qwen 3.8 27B gratis untuk analisis parameter ruang terstruktur.",
-        },
-        {
-            "id": _format_nvidia_id(cfg.nvidia_model),
-            "label": (
-                "Nemotron 3.5 Super 120B"
-                if "nemotron-3.5-super" in cfg.nvidia_model
-                else cfg.nvidia_model.split("/")[-1]
-            ),
-            "description": "Model flagship 120B MoE gratis pada server DGX Cloud NVIDIA NIM.",
-        },
-        {
-            "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
-            "label": "Nemotron 3 Nano Omni 30B",
-            "description": "Model reasoning 30B gratis NVIDIA NIM (~2.9 detik) untuk ekstraksi brief arsitektur.",
-        },
-        {
-            "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
-            "label": "Nemotron 3.5 Lightning 30B",
-            "description": "Model cepat 30B gratis NVIDIA NIM (~2.2 detik) di server DGX Cloud.",
-        },
-        {
-            "id": "openrouter/nvidia/nemotron-3.5-super-vl:free",
-            "label": "Nemotron 3.5 Super (OpenRouter)",
-            "description": "Akses langsung model flagship 120B gratis melalui jaringan OpenRouter.",
-        },
-        {
-            "id": _format_openrouter_id(cfg.openrouter_model),
-            "label": "OpenRouter Auto",
-            "description": "Memilih otomatis model :free terkuat yang bebas antrean di OpenRouter.",
-        },
-        {
-            "id": f"github_models/{cfg.github_models_model}",
-            "label": (
-                "GPT-4.1 Mini"
-                if "4.1" in cfg.github_models_model
-                else cfg.github_models_model.split("/")[-1]
-            ),
-            "description": "Inferensi OpenAI-compatible gratis via GitHub Models (memerlukan PAT models:read).",
+            "id": "thinking",
+            "label": "Thinking",
+            "description": "Mode penalaran arsitektur mendalam menggunakan model 120B & reasoning lintas provider.",
         },
     ]
-
-    seen_ids: set[str] = set()
-    options: list[dict[str, str]] = []
-    for item in catalog:
-        if item["id"] not in seen_ids:
-            seen_ids.add(item["id"])
-            options.append(item)
-
-    return {"defaultModel": cfg.gemini_model, "options": options}
+    return {"defaultModel": "auto", "options": options}
 
 
 async def _call_gemini_json(
@@ -938,14 +890,25 @@ async def parse_brief_collaborative(
     consensus_agreed = False
     deadline = time.monotonic() + _GATEWAY_DEADLINE_SECONDS
 
+    # Choose a distinct peer provider tailored to the selected reasoning mode (Auto / Fast / Thinking)
+    reasoning_mode = _normalize_reasoning_mode(pref_model)
+    peer_upstream_override: dict[str, str] = (
+        {"cloudflare": "@cf/qwen/qwen3.8-27b", "nvidia": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"}
+        if reasoning_mode == "thinking"
+        else {}
+    )
     if provider_order:
         lead_provider = provider_order[0]
         lead_upstream = preferred_upstream if preferred_provider == lead_provider else None
 
-        # Choose a distinct fast peer provider for concurrent cross-verification when collaboration is enabled
         peer_provider: str | None = None
         if cfg.ai_collaboration_enabled and len(provider_order) >= 2:
-            for cand in ("cloudflare", "nvidia", "gemini", "openrouter", "github_models"):
+            peer_candidates = (
+                ("cloudflare", "gemini", "openrouter", "nvidia", "github_models")
+                if reasoning_mode == "thinking"
+                else ("cloudflare", "nvidia", "gemini", "openrouter", "github_models")
+            )
+            for cand in peer_candidates:
                 if cand != lead_provider and cand in provider_order:
                     peer_provider = cand
                     break
@@ -953,7 +916,8 @@ async def parse_brief_collaborative(
         tried_providers: set[str] = {lead_provider}
         if peer_provider:
             tried_providers.add(peer_provider)
-            peer_deadline = min(deadline, time.monotonic() + _PEER_CONSENSUS_TIMEOUT_SECONDS)
+            peer_cap = 4.5 if reasoning_mode == "fast" else _PEER_CONSENSUS_TIMEOUT_SECONDS
+            peer_deadline = min(deadline, time.monotonic() + peer_cap)
             lead_res, peer_res = await asyncio.gather(
                 _invoke_provider_json(
                     lead_provider,
@@ -962,7 +926,7 @@ async def parse_brief_collaborative(
                     cfg=cfg,
                     deadline=deadline,
                     preferred_upstream=lead_upstream,
-                    max_models=2,
+                    max_models=1 if reasoning_mode == "fast" else 2,
                 ),
                 _invoke_provider_json(
                     peer_provider,
@@ -970,9 +934,11 @@ async def parse_brief_collaborative(
                     user_prompt=user_prompt,
                     cfg=cfg,
                     deadline=peer_deadline,
-                    preferred_upstream=_FAST_PEER_MODEL_BY_PROVIDER.get(peer_provider),
+                    preferred_upstream=peer_upstream_override.get(
+                        peer_provider, _FAST_PEER_MODEL_BY_PROVIDER.get(peer_provider)
+                    ),
                     max_models=1,
-                    per_call_cap=_PEER_CONSENSUS_TIMEOUT_SECONDS,
+                    per_call_cap=peer_cap,
                 ),
                 return_exceptions=True,
             )
@@ -1081,30 +1047,33 @@ def _build_deterministic_advisory(
 ) -> dict[str, Any]:
     """Zero-latency factual architectural advisory fallback when remote AI specialists are unavailable."""
     lot = geometry.lot
+    f1 = geometry.floors[0]
+    living = next((r for r in f1.rooms if r.room_type == "LIVING"), None)
+    living_str = f"{living.w * living.h:.1f} m²" if living else "proporsional"
     rab_s1 = format_idr(rab.total_stage1_idr)
-    top_ve = rab.ve_suggestions[0].title if rab.ve_suggestions else "optimasi finishing lantai & plafon"
+    top_ve = rab.ve_suggestions[0].title if rab.ve_suggestions else "optimasi material finishing"
     exec_sum = (
-        f"Konfigurasi {geometry.option_label} pada kavling {lot.width_m:g}×{lot.depth_m:g} m hadap {lot.facing} "
-        f"mencapai Skor Tropis {audit.healthy_score}/100 ({audit.pre_pbg_status}) dengan KDB {audit.kdb_pct}%."
+        f"Rancangan {geometry.option_label} di kavling {lot.width_m:g}×{lot.depth_m:g} m hadap {lot.facing} "
+        f"menempatkan Ruang Tamu & Keluarga ({living_str}) di paviliun depan serta memisahkan kamar tidur dan KM/WC di sayap privat tanpa pintu keluar langsung."
     )
     tropical = (
-        f"Taman depan-belakang ({audit.open_space_pct}% ruang terbuka) dan plafon {geometry.floors[0].ceiling_height_m:.1f} m "
-        f"menjaga ventilasi silang alami; sisi hadap {lot.facing} disarankan memakai teritisan/kisi kayu peneduh."
+        f"Ruang terbuka {audit.open_space_pct}% di depan-belakang dan plafon {f1.ceiling_height_m:.1f} m "
+        f"membentuk aliran udara silang aktif; tambahkan kisi peneduh pada bukaan hadap {lot.facing}."
     )
     facade = (
-        f"Fasad minimalis tropis berplester putih bersih dengan secondary skin kisi kayu meredam panas sore hadap {lot.facing}."
+        f"Komposisi fasad kontemporer berplester matte terang dengan kisi kayu/aluminium peneduh mengendalikan panas hadap {lot.facing}."
     )
     budget = (
-        f"Estimasi RAB bangunan Tahap 1 wilayah {rab.region_name} sebesar {rab_s1} "
-        f"({'melebihi target anggaran — opsi VE siap diterapkan' if rab.is_over_budget else 'masih dalam batas target anggaran'})."
+        f"RAB bangunan Tahap 1 acuan {rab.region_name} tercatat {rab_s1} "
+        f"({'di atas target — gunakan opsi VE prioritas' if rab.is_over_budget else 'sesuai target anggaran'})."
     )
-    ve_tip = f"Prioritaskan {top_ve} untuk menekan biaya konstruksi tanpa mengurangi jumlah kamar tidur."
+    ve_tip = f"Prioritaskan {top_ve} untuk efisiensi biaya konstruksi tanpa memangkas ukuran kamar tidur."
     contractor_note = (
         f"Paket pra-desain & BoQ AHSP ({rab.region_name}) siap diverifikasi arsitek berlisensi (STRA) untuk tahap PBG/SIMBG."
     )
     buildability = (
-        f"Struktur grid kolom (bentang maks {geometry.invariants_verified.max_column_span_m:.1f} m) dan 1 shaft MEP menjaga efisiensi konstruksi; "
-        f"{'wajib uji sondir tanah sebelum pengecoran pondasi.' if audit.sondir_required else 'jarak sanitasi septictank-sumur ' + f'{audit.septic_to_well_distance_m:.1f} m siap diverifikasi di lapangan.'}"
+        f"Grid kolom bentang maks {geometry.invariants_verified.max_column_span_m:.1f} m dan 1 shaft MEP menjaga efisiensi struktur; "
+        f"{'wajib uji sondir sebelum pengecoran pondasi.' if audit.sondir_required else 'jarak sanitasi septictank-sumur ' + f'{audit.septic_to_well_distance_m:.1f} m siap diverifikasi di lapangan.'}"
     )
     return {
         "collaboration_mode": "deterministic-fallback",
@@ -1128,13 +1097,16 @@ async def synthesize_architectural_advisory(
     *,
     occupant_profile: OccupantProfile,
     lead_contributors: list[str] | None = None,
+    reasoning_mode: str = "auto",
     settings: Settings | None = None,
 ) -> dict[str, Any]:
-    """Run Parallel Specialist AI Panel (Senior Architect 120B + Budget/VE Advisor) on locked deterministic facts.
+    """Run Parallel Specialist AI Panel (Principal Architect + QS/VE + Structural Engineer) on locked facts.
 
-    NEVER modifies coordinates, areas, or integer-IDR RAB math — enriches analysis prose & execution strategy.
+    Adapts model selection and latency budget to `reasoning_mode` ('auto' | 'fast' | 'thinking').
+    NEVER modifies coordinates, areas, or integer-IDR RAB math — produces sharp, non-generic insights.
     """
     cfg = settings or get_settings()
+    mode_key = _normalize_reasoning_mode(reasoning_mode)
     fallback = _build_deterministic_advisory(geometry, audit, rab)
 
     if not cfg.ai_collaboration_enabled:
@@ -1149,6 +1121,7 @@ async def synthesize_architectural_advisory(
     cache_sig = hashlib.sha256(
         json.dumps(
             {
+                "mode": mode_key,
                 "opt": geometry.option_code,
                 "w": lot.width_m,
                 "d": lot.depth_m,
@@ -1175,10 +1148,15 @@ async def synthesize_architectural_advisory(
             cached_out["cached"] = True
             return cached_out
 
-    # Build three DISTINCT parallel specialist failover chains so ALL 5 configured providers actively participate:
-    #   Phase 1: Gemini (Lead Brief) + Cloudflare Llama 3.3 70B (Peer Consensus)
-    #   Phase 3: NVIDIA 120B (Architect) + OpenRouter 120B (Budget/VE) + GitHub Models GPT-4.1 Mini (Buildability/PBG)
-    arch_chain = [p for p in ("nvidia", "cloudflare", "gemini", "openrouter", "github_models") if p in configured]
+    # Build three DISTINCT parallel specialist failover chains so ALL 5 configured providers actively participate
+    # across EVERY mode (Auto, Fast, Thinking) without leaving any provider idle:
+    #   Auto:     Phase 1 (Gemini 4 + Cloudflare Llama 70B)      | Phase 3 (NVIDIA 120B + OpenRouter 120B + GitHub GPT-4.1 Mini)
+    #   Fast:     Phase 1 (Gemini Flash Lite + Cloudflare Fast)  | Phase 3 (NVIDIA Lightning 30B + OpenRouter Free + GitHub GPT-4.1 Mini)
+    #   Thinking: Phase 1 (NVIDIA 120B + Cloudflare Qwen 27B)    | Phase 3 (Gemini 4 + OpenRouter 120B + GitHub GPT-4.1 Mini)
+    if mode_key == "thinking":
+        arch_chain = [p for p in ("gemini", "nvidia", "cloudflare", "openrouter", "github_models") if p in configured]
+    else:
+        arch_chain = [p for p in ("nvidia", "cloudflare", "gemini", "openrouter", "github_models") if p in configured]
     primary_arch = arch_chain[0] if arch_chain else None
     budget_chain = [
         p
@@ -1192,18 +1170,25 @@ async def synthesize_architectural_advisory(
         if p in configured and p not in (primary_arch, primary_budget)
     ] or [p for p in ("github_models", "cloudflare", "gemini") if p in configured] or list(arch_chain)
 
-    rooms_summary = ", ".join(f"{r.name} ({r.w:.1f}x{r.h:.1f}m, {r.zone})" for r in f1.rooms[:10])
+    rooms_summary = ", ".join(f"{r.name} ({r.w:.1f}x{r.h:.1f}m, {r.zone})" for r in f1.rooms[:12])
+    depth_instruction = (
+        "Berikan penalaran arsitektur mendalam namun tetap padat (maks 22 kata per field)."
+        if mode_key == "thinking"
+        else "Tulis sangat ringkas, tajam, langsung ke inti (maks 18 kata per field)."
+    )
     arch_sys = (
-        "Anda adalah Arsitek Utama Spesialis Rumah Tropis Indonesia (STRA) di tim GitArch.\n"
+        "Anda adalah Principal Residential Architect profesional kelas internasional di tim GitArch.\n"
         "ATURAN MUTLAK:\n"
         "- Gunakan HANYA data faktual yang diberikan; JANGAN mengubah ukuran ruang, KDB, atau mengarang angka baru.\n"
-        "- Tulis dalam Bahasa Indonesia baku (EYD), alami, tajam, profesional, tanpa typo dan tanpa basa-basi generik.\n"
+        "- Hindari kalimat klise/AI slop (seperti 'dukungan kuat', 'optimal secara keseluruhan', 'sangat ideal'). "
+        "Langsung sebut keputusan desain konkret dari denah ini.\n"
+        f"- Bahasa Indonesia baku (EYD), modern, elegan. {depth_instruction}\n"
         "- Balas HANYA objek JSON valid: "
-        '{"executive_summary":"2 kalimat ringkas kualitas denah & zonasi","tropical_strategy":"1-2 kalimat strategi ventilasi, cahaya, & hadap matahari","facade_recommendation":"1 kalimat rekomendasi material fasad tropis"}'
+        '{"executive_summary":"1-2 kalimat pembuka tajam tentang kekuatan zonasi & proporsi ruang","tropical_strategy":"1 kalimat spesifik tentang cahaya, ventilasi silang, & orientasi hadap","facade_recommendation":"1 kalimat rekomendasi material fasad modern"}'
     )
     arch_user = (
         f"Opsi: {geometry.option_label} | Kavling: {lot.width_m:g}x{lot.depth_m:g}m ({lot.shape}), Hadap: {lot.facing}, Tanah: {lot.soil_type}\n"
-        f"Skor Tropis: {audit.healthy_score}/100 (Pre-PBG: {audit.pre_pbg_status}), KDB: {audit.kdb_pct}%, Ruang Terbuka: {audit.open_space_pct}%\n"
+        f"Skor Kesehatan: {audit.healthy_score}/100 (Pre-PBG: {audit.pre_pbg_status}), KDB: {audit.kdb_pct}%, Ruang Terbuka: {audit.open_space_pct}%\n"
         f"Jarak Septictank-Sumur: {audit.septic_to_well_distance_m}m | Arah Kiblat: {audit.qibla_angle_deg}°\n"
         f"Profil: {occupant_profile.bedrooms_stage1} KT, {occupant_profile.bathrooms_stage1} KM, Lansia={occupant_profile.elderly_friendly}, Mushola={occupant_profile.include_mushola}, Tahap2={occupant_profile.plan_stage2}\n"
         f"Ruang Lantai 1: {rooms_summary}"
@@ -1211,12 +1196,13 @@ async def synthesize_architectural_advisory(
 
     ve_summary = "; ".join(f"{v.title} (hemat {format_idr(v.savings_idr)})" for v in rab.ve_suggestions[:3]) or "Sudah optimal"
     budget_sys = (
-        "Anda adalah Quantity Surveyor & Penasihat Material Konstruksi Indonesia di tim GitArch.\n"
+        "Anda adalah Senior Quantity Surveyor & Cost Engineer di tim GitArch.\n"
         "ATURAN MUTLAK:\n"
-        "- Gunakan HANYA angka RAB yang diberikan; JANGAN mengubah nominal Rupiah atau mengurangi jumlah kamar tidur.\n"
-        "- Tulis dalam Bahasa Indonesia baku (EYD), profesional, praktis, dan meyakinkan untuk pemilik rumah & kontraktor.\n"
+        "- Gunakan HANYA nominal RAB yang diberikan; JANGAN mengubah angka Rupiah atau mengurangi jumlah kamar.\n"
+        "- Tanpa basa-basi klise; langsung beri angka perbandingan anggaran & langkah hemat paling berdampak.\n"
+        f"- Bahasa Indonesia baku (EYD), profesional, lugas. {depth_instruction}\n"
         "- Balas HANYA objek JSON valid: "
-        '{"budget_strategy":"1-2 kalimat analisis anggaran & tips beli material lokal","ve_priority_tip":"1 kalimat rekomendasi penghematan VE terbaik","contractor_brief_note":"1 kalimat catatan teknis siap kirim ke kontraktor/arsitek"}'
+        '{"budget_strategy":"1 kalimat tajam analisis posisi anggaran vs target","ve_priority_tip":"1 kalimat opsi penghematan material paling efektif","contractor_brief_note":"1 kalimat catatan teknis untuk kontraktor"}'
     )
     budget_user = (
         f"Wilayah: {rab.region_name} | RAB Bangunan Tahap 1: {format_idr(rab.total_stage1_idr)} | Tahap 2: {format_idr(rab.total_stage2_idr)}\n"
@@ -1227,11 +1213,12 @@ async def synthesize_architectural_advisory(
 
     checks_summary = "; ".join(f"{c.label}: {c.status}" for c in audit.checks[:6])
     build_sys = (
-        "Anda adalah Insinyur Sipil & Auditor Kelaikan Bangunan (SNI 1726, MEP & PBG/SIMBG) di tim GitArch.\n"
+        "Anda adalah Structural & MEP Engineer (SNI 1726 & Pre-PBG) di tim GitArch.\n"
         "ATURAN MUTLAK:\n"
-        "- Gunakan HANYA data struktur & audit yang diberikan; JANGAN mengarang ukuran atau regulasi palsu.\n"
-        "- Tulis 1-2 kalimat tajam dalam Bahasa Indonesia baku (EYD) tentang prioritas konstruksi lapangan, pondasi/sondir, MEP, dan kesiapan izin PBG.\n"
-        '- Balas HANYA objek JSON valid: {"buildability_review":"1-2 kalimat catatan teknis konstruksi, MEP, & Pre-PBG"}'
+        "- Gunakan HANYA data struktur & audit yang diberikan; JANGAN mengarang aturan palsu.\n"
+        "- Tanpa klise; langsung sebut prioritas pondasi/sondir, grid kolom, shaft MEP, & catatan Pre-PBG.\n"
+        f"- Bahasa Indonesia baku (EYD), presisi. {depth_instruction}\n"
+        '- Balas HANYA objek JSON valid: {"buildability_review":"1 kalimat catatan teknis struktur, MEP, & Pre-PBG"}'
     )
     build_user = (
         f"Kavling: {lot.width_m:g}x{lot.depth_m:g}m ({lot.shape}), Tanah: {lot.soil_type}, Wajib Sondir: {audit.sondir_required}\n"
@@ -1239,7 +1226,8 @@ async def synthesize_architectural_advisory(
         f"Jarak Septictank-Sumur: {audit.septic_to_well_distance_m:.2f}m | Status Pre-PBG: {audit.pre_pbg_status} | Checks: {checks_summary}"
     )
 
-    adv_deadline = time.monotonic() + (_ADVISORY_ROLE_TIMEOUT_SECONDS + 2.5)
+    role_cap = 5.5 if mode_key == "fast" else (_ADVISORY_ROLE_TIMEOUT_SECONDS + (1.5 if mode_key == "thinking" else 0.0))
+    adv_deadline = time.monotonic() + (role_cap + 2.0)
 
     async def _run_role_chain(
         chain: list[str],
@@ -1258,28 +1246,63 @@ async def synthesize_architectural_advisory(
                 deadline=adv_deadline,
                 preferred_upstream=pref_map.get(prov),
                 max_models=1,
-                per_call_cap=_ADVISORY_ROLE_TIMEOUT_SECONDS,
+                per_call_cap=role_cap,
             )
             if isinstance(res_json, dict) and res_model:
                 return res_json, res_model, prov
         return None, None, None
 
-    arch_prefs = {
-        "nvidia": "nvidia/nemotron-3.5-super-vl-120b-a12b",
-        "cloudflare": "@cf/openai/gpt-oss-120b",
-        "gemini": "gemini-4-helium",
-    }
-    budget_prefs = {
-        "openrouter": "nvidia/nemotron-3.5-super-vl:free",
-        "cloudflare": "@cf/qwen/qwen3.8-27b",
-        "github_models": "openai/gpt-4.1-mini",
-    }
-    build_prefs = {
-        "github_models": "openai/gpt-4.1-mini",
-        "cloudflare": "@cf/openai/gpt-oss-120b",
-        "gemini": "gemini-3.1-flash-lite",
-        "nvidia": "nvidia/nemotron-3.5-lightning-30b-a3b",
-    }
+    if mode_key == "fast":
+        arch_prefs = {
+            "nvidia": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "cloudflare": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+            "gemini": "gemini-3.5-flash-lite",
+        }
+        budget_prefs = {
+            "openrouter": "openrouter/free",
+            "cloudflare": "@cf/meta/llama-4-scout-17b-16e-instruct",
+            "github_models": "openai/gpt-4.1-mini",
+        }
+        build_prefs = {
+            "github_models": "openai/gpt-4.1-mini",
+            "cloudflare": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+            "gemini": "gemini-3.5-flash-lite",
+            "nvidia": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        }
+    elif mode_key == "thinking":
+        arch_prefs = {
+            "gemini": "gemini-4-helium",
+            "nvidia": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+            "cloudflare": "@cf/openai/gpt-oss-120b",
+        }
+        budget_prefs = {
+            "openrouter": "nvidia/nemotron-3.5-super-vl:free",
+            "cloudflare": "@cf/qwen/qwen3.8-27b",
+            "github_models": "openai/gpt-4.1-mini",
+        }
+        build_prefs = {
+            "github_models": "openai/gpt-4.1-mini",
+            "cloudflare": "@cf/openai/gpt-oss-120b",
+            "nvidia": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+            "gemini": "gemini-4-helium",
+        }
+    else:
+        arch_prefs = {
+            "nvidia": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+            "cloudflare": "@cf/openai/gpt-oss-120b",
+            "gemini": "gemini-4-helium",
+        }
+        budget_prefs = {
+            "openrouter": "nvidia/nemotron-3.5-super-vl:free",
+            "cloudflare": "@cf/qwen/qwen3.8-27b",
+            "github_models": "openai/gpt-4.1-mini",
+        }
+        build_prefs = {
+            "github_models": "openai/gpt-4.1-mini",
+            "cloudflare": "@cf/openai/gpt-oss-120b",
+            "gemini": "gemini-3.1-flash-lite",
+            "nvidia": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        }
 
     results = await asyncio.gather(
         _run_role_chain(arch_chain, arch_sys, arch_user, arch_prefs),

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from app.agent.facade_renderer import render_facade_from_snapshot
 from app.agent.llm_gateway import transcribe_audio
 from app.agent.orchestrator import (
+    _load_version_record,
     approve_dispatch_gate2,
     approve_layout_gate1,
     get_agent_run,
@@ -56,6 +57,7 @@ async def create_agent_run(
 @router.post("/runs/multimodal", status_code=status.HTTP_201_CREATED)
 async def create_multimodal_agent_run(
     request: Request,
+    project_id: UUID | None = Form(default=None),
     goal_prompt: str = Form(default=""),
     region_code: str | None = Form(default=None),
     audio_file: UploadFile | None = File(default=None),
@@ -98,6 +100,7 @@ async def create_multimodal_agent_run(
         )
 
     req_model = AgentRunCreateRequest(
+        project_id=project_id,
         goal_prompt=combined_prompt,
         region_code=region_code,
         input_modality=modality,  # type: ignore[arg-type]
@@ -143,7 +146,10 @@ async def render_facade_endpoint(
         message="Batas Render Fasad (maks 3 kali per 10 menit) telah tercapai.",
     )
     run = get_agent_run(str(run_id), user_id=ctx.user_id, db=ctx.db)
-    ver = run.get("committed_version")
+    ver_id = run.get("committed_version_id")
+    ver = run.get("committed_version") or (
+        _load_version_record(str(ver_id), ctx.user_id, ctx.db) if ver_id else None
+    )
     lot_summary = "6x10 m"
     facing = "BARAT"
     if ver and ver.get("geometry"):

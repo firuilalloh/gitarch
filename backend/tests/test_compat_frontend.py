@@ -34,26 +34,40 @@ def test_compat_gemini_models_and_generate_layout_contract() -> None:
     m_res = client.get("/api/gemini/models")
     assert m_res.status_code == 200
     m_data = m_res.json()
-    assert "defaultModel" in m_data
-    assert isinstance(m_data["options"], list) and len(m_data["options"]) >= 3
+    assert m_data["defaultModel"] == "auto"
+    assert [(o["id"], o["label"]) for o in m_data["options"]] == [
+        ("auto", "Auto"),
+        ("fast", "Fast"),
+        ("thinking", "Thinking"),
+    ]
     assert m_res.headers.get("Cache-Control") == "no-store"
 
     g_res = client.post(
         "/api/generate-layout",
         json={
-            "lebar": 6,
-            "panjang": 10,
-            "kamarTidur": 2,
-            "kamarMandi": 1,
-            "preferensi": "Rumah tumbuh 2 lantai di Sleman ramah lansia dengan mushola",
+            "lebar": 8,
+            "panjang": 12,
+            "kamarTidur": 3,
+            "kamarMandi": 2,
+            "preferensi": "Rumah modern 3 kamar tidur 2 kamar mandi dengan ruang keluarga, teras, garasi, dan mushola di Sleman",
+            "model": "auto",
         },
     )
     assert g_res.status_code == 200
     assert "X-Gemini-Model" in g_res.headers
     data = g_res.json()
-    assert data["kavling"] == {"lebar": 6.0, "panjang": 10.0, "luas_total": 60.0}
-    assert len(data["ruangan"]) >= 5
+    assert data["kavling"] == {"lebar": 8.0, "panjang": 12.0, "luas_total": 96.0}
+    assert len(data["ruangan"]) >= 8
+    assert "\n\n• " in data["analisis_ruang"]
     assert "Estimasi RAB Tahap 1" in data["analisis_ruang"]
+    assert isinstance(data["analisis_poin"], list) and len(data["analisis_poin"]) >= 4
+    assert isinstance(data["openings"], list) and any(o["type"] == "vent" for o in data["openings"])
+
+    # Verify realistic room proportions: living room larger than every bathroom, and every bathroom compact
+    living_area = max((r["w"] * r["l"] for r in data["ruangan"] if r["tipe"] == "living"), default=0.0)
+    bath_areas = [r["w"] * r["l"] for r in data["ruangan"] if r["tipe"] == "bath"]
+    assert bath_areas and all(1.6 <= a <= 5.5 for a in bath_areas)
+    assert living_area > max(bath_areas) * 2.0
 
 
 def test_hspk_regions_and_items_endpoints() -> None:
@@ -87,26 +101,31 @@ def test_cloudflare_gateway_url_normalization_and_retired_model_upgrade() -> Non
 
 
 def test_nvidia_and_github_models_providers_registered() -> None:
-    from app.agent.llm_gateway import _resolve_preferred_target
+    from app.agent.llm_gateway import _normalize_reasoning_mode, _resolve_preferred_target
     from app.core.config import get_settings
 
     m_res = client.get("/api/gemini/models")
     assert m_res.status_code == 200
     ids = [opt["id"] for opt in m_res.json()["options"]]
-    assert any(i.startswith("gemini-") for i in ids)
-    assert any(i.startswith("cloudflare/@cf/openai/gpt-oss-120b") for i in ids)
-    assert any(i.startswith("cloudflare/@cf/meta/llama-3.3-70b") for i in ids)
-    assert any(i.startswith("nvidia/") for i in ids)
-    assert any(i.startswith("openrouter/") for i in ids)
-    assert any(i.startswith("github_models/") for i in ids)
-    assert not any(i.startswith("cerebras/") for i in ids)
-    assert not any(i.startswith("groq/") for i in ids)
+    assert ids == ["auto", "fast", "thinking"]
 
-    # Every exposed option resolves cleanly through free-tier routing, while paid models are rejected/downgraded
+    # All 3 unified modes + explicit legacy provider IDs resolve cleanly, while paid models are rejected/downgraded
     cfg = get_settings()
-    for mid in ids:
-        prov, upstream = _resolve_preferred_target(mid, cfg)
+    for mode_id in ("auto", "fast", "thinking"):
+        prov, upstream = _resolve_preferred_target(mode_id, cfg)
         assert prov is not None and upstream is not None
+        assert _normalize_reasoning_mode(mode_id) == mode_id
+
+    for legacy_id in (
+        "gemini-4-helium",
+        "cloudflare/@cf/openai/gpt-oss-120b",
+        "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "openrouter/free",
+        "github_models/openai/gpt-4.1-mini",
+    ):
+        prov, upstream = _resolve_preferred_target(legacy_id, cfg)
+        assert prov is not None and upstream is not None
+
     assert _resolve_preferred_target("openrouter/openai/gpt-4o", cfg) == ("openrouter", "openrouter/free")
     assert _resolve_preferred_target("cloudflare/@cf/deepseek-ai/deepseek-v4.1-flash-1214", cfg) == ("cloudflare", None)
 
@@ -179,6 +198,19 @@ def test_multi_provider_consensus_and_specialist_advisory_pipeline(monkeypatch: 
                     },
                     "gemini-4-helium",
                 )
+            if provider == "nvidia":
+                return (
+                    {
+                        "title": "Rumah Modern Bandung",
+                        "region_code": "bandung_jabar",
+                        "lot_width_m": 8.0,
+                        "lot_depth_m": 12.0,
+                        "lot_facing": "TIMUR",
+                        "soil_type": "DATAR_KERAS",
+                        "include_mushola": True,
+                    },
+                    "nvidia/nemotron-3.5-super-vl-120b-a12b",
+                )
             return (
                 {
                     "title": "Rumah Tropis Bandung",
@@ -189,16 +221,17 @@ def test_multi_provider_consensus_and_specialist_advisory_pipeline(monkeypatch: 
                 },
                 "cloudflare/@cf/meta/llama-3.3-70b-instruct-fp8-fast",
             )
-        if "Arsitek Utama" in sys_p:
+        if "Principal Residential Architect" in sys_p:
+            arch_id = "gemini-4-helium" if provider == "gemini" else "nvidia/nemotron-3.5-super-vl-120b-a12b"
             return (
                 {
-                    "executive_summary": "Denah 6x10 m memisahkan zona publik-privat secara terukur dengan ruang terbuka depan belakang.",
+                    "executive_summary": "Denah 6x10 m memisahkan paviliun publik depan dari sayap tidur privat dengan koridor galeri terukur.",
                     "tropical_strategy": "Fasad barat dilindungi kisi kayu dan kanopi dalam untuk meredam panas sore.",
-                    "facade_recommendation": "Gunakan plester putih matte dipadukan roster beton tropis dan kayu ulin.",
+                    "facade_recommendation": "Gunakan plester putih matte dipadukan roster beton modern dan kisi kayu ulin.",
                 },
-                "nvidia/nemotron-3.5-super-vl-120b-a12b",
+                arch_id,
             )
-        if "Insinyur Sipil" in sys_p:
+        if "Structural & MEP Engineer" in sys_p:
             return (
                 {
                     "buildability_review": "Grid kolom SNI 1726 bentang <= 4m dan 1 shaft MEP sudah optimal; uji sondir wajib sebelum pondasi.",
@@ -268,4 +301,40 @@ def test_multi_provider_consensus_and_specialist_advisory_pipeline(monkeypatch: 
     )
     assert advisory_cached["cached"] is True
     assert len(calls) == before_count
+    # Verify ALL 3 UI modes (auto, fast, thinking) actively collaborate across ALL 5 distinct providers (5/5)
+    for mode_id in ("auto", "fast", "thinking"):
+        gw.reset_gateway_state()
+        mode_providers: set[str] = set()
+
+        async def _track_mode_invoke(provider: str, **kwargs: object) -> tuple[dict[str, object] | None, str | None]:
+            mode_providers.add(provider)
+            return await _fake_invoke(provider, **kwargs)
+
+        monkeypatch.setattr(gw, "_invoke_provider_json", _track_mode_invoke)  # type: ignore[attr-defined]
+        m_brief, _, _, m_collab = asyncio.run(
+            gw.parse_brief_collaborative(
+                f"Rumah modern 8x12 di Bandung mode {mode_id} dengan mushola",
+                preferred_model=mode_id,
+                settings=test_cfg,
+            )
+        )
+        m_geom = solve_three_options(m_brief)[1]
+        m_audit = audit_floorplan(m_geom)
+        m_rab = calculate_rab(m_geom, region_code=m_brief.region_code, target_budget_idr=m_brief.target_budget_idr, occupant_profile=m_brief.occupant_profile)
+        m_adv = asyncio.run(
+            gw.synthesize_architectural_advisory(
+                m_geom,
+                m_audit,
+                m_rab,
+                occupant_profile=m_brief.occupant_profile,
+                lead_contributors=list(m_collab["contributors"]),
+                reasoning_mode=mode_id,
+                settings=test_cfg,
+            )
+        )
+        assert mode_providers == {"gemini", "cloudflare", "nvidia", "openrouter", "github_models"}, (
+            f"Mode {mode_id} missed providers: {mode_providers}"
+        )
+        assert len(m_adv["contributors"]) == 5
+
     gw.reset_gateway_state()

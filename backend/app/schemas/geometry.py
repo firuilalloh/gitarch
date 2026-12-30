@@ -66,6 +66,10 @@ class RoomGeometry(BaseModel):
     furniture: list[FurnitureItem] = Field(default_factory=list)
 
 
+WallSide = Literal["north", "south", "east", "west"]
+OpeningType = Literal["door", "window", "vent"]
+
+
 class DoorOpening(BaseModel):
     id: str
     from_room: str
@@ -83,6 +87,33 @@ class WindowOpening(BaseModel):
     y: float
     width_m: float
     orientation: Literal["horizontal", "vertical"]
+
+
+class OpeningSpec(BaseModel):
+    """Canonical wall-relative opening for 2D Konva & 3D Three.js/CSG (zero floating windows/doors)."""
+
+    id: str
+    type: OpeningType
+    room_id: str
+    target_room_id: str | None = None
+    wall_side: WallSide
+    position_ratio: float = Field(ge=0.05, le=0.95)
+    width_m: float = Field(gt=0.2, le=3.0)
+    height_m: float = Field(gt=0.15, le=2.8)
+    elevation_m: float = Field(ge=0.0, le=2.8)
+
+
+class StairSpec(BaseModel):
+    """Canonical stair volume & floor-2 slab void specification."""
+
+    id: str
+    from_level: int = Field(default=1, ge=1, le=2)
+    to_level: int = Field(default=2, ge=1, le=2)
+    x: float
+    z: float
+    width: float
+    depth: float
+    direction: WallSide = "south"
 
 
 class StructuralColumn(BaseModel):
@@ -119,6 +150,7 @@ class FloorLevelGeometry(BaseModel):
     rooms: list[RoomGeometry]
     doors: list[DoorOpening]
     windows: list[WindowOpening]
+    openings: list[OpeningSpec] = Field(default_factory=list)
     columns: list[StructuralColumn]
     mep: MepSpec
 
@@ -163,6 +195,7 @@ class FloorplanGeometry(BaseModel):
     summary_id: str
     lot: LotSpec
     floors: list[FloorLevelGeometry]
+    stairs: list[StairSpec] = Field(default_factory=list)
     invariants_verified: InvariantsReport
 
 
@@ -197,4 +230,8 @@ class LegacyKavlingOutput(BaseModel):
 class LegacyLayoutResponse(BaseModel):
     kavling: LegacyKavlingOutput
     analisis_ruang: str
+    analisis_poin: list[str] = Field(default_factory=list)
+    wall_height: float = 3.2
     ruangan: list[LegacyRoomOutput]
+    openings: list[OpeningSpec] = Field(default_factory=list)
+    stairs: list[StairSpec] = Field(default_factory=list)
