@@ -331,74 +331,78 @@ def get_available_model_options(settings: Settings | None = None) -> dict[str, A
     catalog: list[dict[str, str]] = [
         {
             "id": cfg.gemini_model,
-            "label": "Gemini 4 Helium (Utama · Kolaborasi Tim AI)" if cfg.gemini_model == "gemini-4-helium" else f"{cfg.gemini_model} (Utama)",
+            "label": "Gemini 4 Helium" if cfg.gemini_model == "gemini-4-helium" else cfg.gemini_model,
             "description": "Lead Architect Google Gemini 4 berkolaborasi paralel dengan Cloudflare 70B/120B, NVIDIA 120B, & OpenRouter.",
         },
         {
             "id": cfg.gemini_fallback_model,
-            "label": "Gemini 3.5 Flash Lite (Super Cepat)",
+            "label": (
+                "Gemini 3.5 Flash Lite"
+                if cfg.gemini_fallback_model == "gemini-3.5-flash-lite"
+                else cfg.gemini_fallback_model
+            ),
             "description": "Respons kilat ~1 detik dengan kolaborasi konsultan AI otomatis.",
         },
         {
             "id": "gemini-3.1-flash-lite",
-            "label": "Gemini 3.1 Flash Lite (Cadangan Stabil)",
+            "label": "Gemini 3.1 Flash Lite",
             "description": "Cadangan stabil Google AI Studio bebas antrean jam sibuk.",
         },
         {
             "id": "cloudflare/@cf/openai/gpt-oss-120b",
-            "label": "Cloudflare GPT-OSS 120B (Flagship 120B)",
+            "label": "GPT-OSS 120B",
             "description": "Model open-weights flagship 120B gratis di edge Cloudflare Workers AI.",
         },
         {
             "id": "cloudflare/@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-            "label": "Cloudflare Llama 3.3 70B Fast (300 RPM)",
+            "label": "Llama 3.3 70B Fast",
             "description": "Inferensi 70B ultra-cepat (~1.8 detik) di Cloudflare Free Tier.",
         },
         {
             "id": "cloudflare/@cf/meta/llama-4-scout-17b-16e-instruct",
-            "label": "Cloudflare Llama 4 Scout (Generasi Baru)",
+            "label": "Llama 4 Scout",
             "description": "Arsitektur Meta Llama 4 Scout gratis yang responsif di Cloudflare.",
         },
         {
             "id": "cloudflare/@cf/qwen/qwen3.8-27b",
-            "label": "Cloudflare Qwen 3.8 27B (Reasoning)",
+            "label": "Qwen 3.8 27B",
             "description": "Model Qwen 3.8 27B gratis untuk analisis parameter ruang terstruktur.",
         },
         {
             "id": _format_nvidia_id(cfg.nvidia_model),
             "label": (
-                "NVIDIA Nemotron 3.5 Super 120B (DGX Cloud)"
+                "Nemotron 3.5 Super 120B"
                 if "nemotron-3.5-super" in cfg.nvidia_model
-                else f"NVIDIA NIM ({cfg.nvidia_model})"
+                else cfg.nvidia_model.split("/")[-1]
             ),
             "description": "Model flagship 120B MoE gratis pada server DGX Cloud NVIDIA NIM.",
         },
         {
             "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
-            "label": "NVIDIA Nemotron 3 Nano Omni 30B",
+            "label": "Nemotron 3 Nano Omni 30B",
             "description": "Model reasoning 30B gratis NVIDIA NIM (~2.9 detik) untuk ekstraksi brief arsitektur.",
         },
         {
             "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
-            "label": "NVIDIA Nemotron 3.5 Lightning 30B (Cepat)",
+            "label": "Nemotron 3.5 Lightning 30B",
             "description": "Model cepat 30B gratis NVIDIA NIM (~2.2 detik) di server DGX Cloud.",
         },
         {
             "id": "openrouter/nvidia/nemotron-3.5-super-vl:free",
-            "label": "OpenRouter Nemotron 3.5 Super 120B (:free)",
+            "label": "Nemotron 3.5 Super (OpenRouter)",
             "description": "Akses langsung model flagship 120B gratis melalui jaringan OpenRouter.",
         },
         {
             "id": _format_openrouter_id(cfg.openrouter_model),
-            "label": "OpenRouter Auto Free (Router Lintas Vendor)",
+            "label": "OpenRouter Auto",
             "description": "Memilih otomatis model :free terkuat yang bebas antrean di OpenRouter.",
         },
         {
             "id": f"github_models/{cfg.github_models_model}",
             "label": (
-                "GitHub Models GPT-4.1 Mini (Gratis Akun GitHub)"
+                "GPT-4.1 Mini"
                 if "4.1" in cfg.github_models_model
-                else f"GitHub Models ({cfg.github_models_model})"
+                else cfg.github_models_model.split("/")[-1]
             ),
             "description": "Inferensi OpenAI-compatible gratis via GitHub Models (memerlukan PAT models:read).",
         },
