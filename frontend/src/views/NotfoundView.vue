@@ -21,7 +21,8 @@ function goHome() {
   <div
     class="relative flex min-h-dvh w-full items-center justify-center overflow-hidden p-4"
     style="
-      background-image: linear-gradient(to right, rgba(99, 102, 241, 0.06) 1px, transparent 1px),
+      background-image:
+        linear-gradient(to right, rgba(99, 102, 241, 0.06) 1px, transparent 1px),
         linear-gradient(to bottom, rgba(99, 102, 241, 0.06) 1px, transparent 1px);
       background-size: 32px 32px;
     "

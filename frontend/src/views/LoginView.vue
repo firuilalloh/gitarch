@@ -7,9 +7,7 @@ import { useAuth } from '../composables/useAuth.js'
 
 const router = useRouter()
 const route = useRoute()
-const { login } = useAuth()
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+const { signInWithPassword, signUpWithPassword, signInWithGoogle, completeGoogleSignIn } = useAuth()
 
 // State toggle Login <-> Register
 const isRegister = ref(false)
@@ -40,19 +38,7 @@ async function handleLogin() {
   loading.value = true
   errorMsg.value = ''
   try {
-    const res = await fetch(`${API_URL}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: loginEmail.value,
-        password: loginPassword.value,
-      }),
-    })
-
-    const data = await res.json()
-    if (!res.ok) throw new Error(data.detail || 'Email atau password salah')
-
-    login(data.access_token, data.user)
+    await signInWithPassword(loginEmail.value, loginPassword.value)
     router.push(route.query.redirect || '/projects')
   } catch (err) {
     errorMsg.value = err.message
@@ -65,21 +51,13 @@ async function handleRegister() {
   loading.value = true
   errorMsg.value = ''
   try {
-    const res = await fetch(`${API_URL}/api/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        full_name: regName.value,
-        email: regEmail.value,
-        password: regPassword.value,
-      }),
+    const data = await signUpWithPassword({
+      fullName: regName.value,
+      email: regEmail.value,
+      password: regPassword.value,
     })
 
-    const data = await res.json()
-    if (!res.ok) throw new Error(data.detail || 'Gagal mendaftar')
-
     if (data.access_token) {
-      login(data.access_token, data.user)
       router.push('/projects')
     } else {
       isRegister.value = false
@@ -93,30 +71,34 @@ async function handleRegister() {
 }
 
 function handleGoogleLogin() {
-  window.location.href = `${API_URL}/api/auth/google`
+  errorMsg.value = ''
+  const callbackUrl = new URL('/login', window.location.origin)
+  const redirectPath = route.query.redirect
+  if (typeof redirectPath === 'string') callbackUrl.searchParams.set('redirect', redirectPath)
+  signInWithGoogle(callbackUrl.toString())
 }
 
 async function checkGoogleCallback() {
   const urlParams = new URLSearchParams(window.location.search)
   const code = urlParams.get('code')
+  const oauthError = urlParams.get('error_description') || urlParams.get('error')
+
+  if (oauthError) {
+    errorMsg.value = oauthError
+    window.history.replaceState(null, '', window.location.pathname)
+    return
+  }
   if (!code) return
 
   loading.value = true
   errorMsg.value = ''
   try {
-    const res = await fetch(`${API_URL}/api/auth/google/callback`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code }),
-    })
-    const data = await res.json()
-    if (!res.ok) throw new Error(data.detail || 'Gagal memproses login Google')
-
-    login(data.access_token, data.user)
+    await completeGoogleSignIn(code, urlParams.get('code_verifier'))
     window.history.replaceState(null, '', window.location.pathname)
-    router.push('/projects')
+    router.push(route.query.redirect || '/projects')
   } catch (err) {
     errorMsg.value = err.message
+    window.history.replaceState(null, '', window.location.pathname)
   } finally {
     loading.value = false
   }
@@ -264,7 +246,8 @@ onBeforeUnmount(() => {
               : 'hidden lg:flex lg:opacity-0 lg:-translate-x-8 lg:pointer-events-none',
           ]"
           style="
-            background-image: linear-gradient(
+            background-image:
+              linear-gradient(
                 to right,
                 color-mix(in srgb, var(--color-studio-accent) 4%, transparent) 1px,
                 transparent 1px
@@ -298,7 +281,7 @@ onBeforeUnmount(() => {
 
             <h2 class="text-xl font-bold tracking-tight text-studio-ink">Buat akun baru</h2>
             <p class="mt-1 mb-5 text-xs text-studio-muted">
-              Mulai rancang denah rumah 2D &amp; 3D dengan AI.
+              Mulai rancang denah rumah 2D & 3D dengan AI.
             </p>
 
             <!-- Error Banner -->
@@ -407,7 +390,7 @@ onBeforeUnmount(() => {
                 class="font-semibold text-studio-accent hover:underline cursor-pointer"
                 @click="switchMode(false)"
               >
-                Masuk di sini
+                Masuk
               </button>
             </p>
           </div>
@@ -422,7 +405,8 @@ onBeforeUnmount(() => {
               : 'hidden lg:flex lg:opacity-0 lg:translate-x-8 lg:pointer-events-none',
           ]"
           style="
-            background-image: linear-gradient(
+            background-image:
+              linear-gradient(
                 to right,
                 color-mix(in srgb, var(--color-studio-accent) 4%, transparent) 1px,
                 transparent 1px

@@ -44,16 +44,17 @@ const router = createRouter({
 })
 
 // Navigation Guard (Proteksi Halaman)
-router.beforeEach((to) => {
-  const { isAuthenticated } = useAuth()
+router.beforeEach(async (to) => {
+  const { isAuthenticated, restoreSession } = useAuth()
+  const authenticated = isAuthenticated.value ? await restoreSession() : false
 
-  // Kalau halaman butuh login tapi belum login -> lempar ke /login
-  if (to.meta.requiresAuth && !isAuthenticated.value) {
+  // Validate the persisted Supabase session before entering protected pages.
+  if (to.meta.requiresAuth && !authenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
 
-  // Kalau sudah login tapi buka /login -> lempar ke /projects
-  if (to.meta.guestOnly && isAuthenticated.value) {
+  // Signed-in users should not return to the login screen.
+  if (to.meta.guestOnly && authenticated) {
     return { name: 'projects' }
   }
 })
