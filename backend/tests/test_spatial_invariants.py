@@ -11,7 +11,8 @@ from app.schemas.geometry import OccupantProfile, ParsedBrief
 @pytest.mark.parametrize(
     "width,depth,shape,elderly,mushola,beds,baths,has_car",
     [
-        (4.5, 8.0, "rectangular", False, False, 1, 1, False),
+        (4.0, 6.0, "rectangular", False, False, 1, 1, False),
+        (4.5, 8.0, "rectangular", False, False, 2, 1, False),
         (5.0, 10.0, "rectangular", False, False, 2, 1, True),
         (6.0, 10.0, "rectangular", True, True, 2, 1, True),
         (6.0, 10.0, "rectangular", False, False, 2, 1, False),
@@ -20,6 +21,7 @@ from app.schemas.geometry import OccupantProfile, ParsedBrief
         (8.0, 12.0, "rectangular", False, True, 3, 2, True),
         (8.0, 14.0, "trapezoid", False, True, 3, 2, True),
         (12.0, 18.0, "rectangular", True, True, 4, 2, True),
+        (20.0, 30.0, "rectangular", False, True, 5, 3, True),
     ],
 )
 def test_four_invariants_pass_across_all_three_options(
@@ -66,19 +68,50 @@ def test_four_invariants_pass_across_all_three_options(
         assert inv.vertical_stair_aligned is True
         assert inv.max_column_span_m <= 4.05
         assert inv.all_passed is True
+        assert len(geom.floors) <= 2
 
-        # Architectural sanity: every floor 1 bathroom must have a high transom vent (boven) and compact size
-        f1 = geom.floors[0]
-        bath_ids = {r.id for r in f1.rooms if r.room_type == "BATHROOM"}
-        vent_room_ids = {op.room_id for op in f1.openings if op.type == "vent"}
-        assert bath_ids.issubset(vent_room_ids)
-        assert all((r.w * r.h) <= 6.2 for r in f1.rooms if r.room_type == "BATHROOM")
-        if len(geom.floors) >= 2:
+        # Architectural sanity: every Floor 1 & Floor 2 bathroom must have a high transom vent (boven) and compact size
+        for fl in geom.floors:
+            bath_ids = {r.id for r in fl.rooms if r.room_type == "BATHROOM"}
+            vent_room_ids = {op.room_id for op in fl.openings if op.type == "vent"}
+            assert bath_ids.issubset(vent_room_ids)
+            assert all((r.w * r.h) <= 6.2 for r in fl.rooms if r.room_type == "BATHROOM")
+        if len(geom.floors) == 2:
             assert len(geom.stairs) >= 1
+        else:
+            assert len(geom.stairs) == 0
 
         if shape in ("trapezoid", "irregular_slanted"):
             assert geom.lot.trapezoid_note is not None
             assert len(geom.lot.polygon_points) == 4
+
+
+@pytest.mark.parametrize("req_floors", [1, 2])
+def test_explicit_requested_floors_honored_strictly_across_lot_widths(req_floors: int) -> None:
+    for width, depth, beds, baths in [(4.5, 8.0, 2, 1), (6.0, 10.0, 2, 1), (8.0, 12.0, 3, 2)]:
+        brief = ParsedBrief(
+            lot_width_m=width,
+            lot_depth_m=depth,
+            occupant_profile=OccupantProfile(
+                bedrooms_stage1=beds,
+                bathrooms_stage1=baths,
+                requested_floors=req_floors,
+                plan_stage2=(req_floors == 2),
+            ),
+        )
+        for geom in solve_three_options(brief):
+            assert geom.invariants_verified.all_passed is True
+            assert len(geom.floors) == req_floors
+            legacy = to_frontend_legacy_layout(geom)
+            assert legacy.jumlah_lantai == req_floors
+            assert len(legacy.floors) == req_floors
+            if req_floors == 1:
+                assert legacy.stairs == []
+            else:
+                assert len(legacy.stairs) == 1
+                assert legacy.floors[1].level == 2
+                assert len(legacy.floors[1].ruangan) >= 5
+                assert len(legacy.floors[1].openings) >= 4
 
 
 def test_legacy_frontend_adapter_matches_presets_contract() -> None:
@@ -89,6 +122,9 @@ def test_legacy_frontend_adapter_matches_presets_contract() -> None:
     assert legacy.kavling.lebar == 6.0
     assert legacy.kavling.panjang == 10.0
     assert legacy.kavling.luas_total == 60.0
+    assert legacy.jumlah_lantai == 2
+    assert len(legacy.floors) == 2
+    assert len(legacy.stairs) == 1
     assert len(legacy.ruangan) >= 5
 
     valid_types = {"outdoor", "living", "service", "bedroom", "bath", "garden"}

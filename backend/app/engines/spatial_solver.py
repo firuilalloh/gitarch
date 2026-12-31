@@ -28,6 +28,7 @@ from app.schemas.geometry import (
     FloorplanGeometry,
     FurnitureItem,
     InvariantsReport,
+    LegacyFloorOutput,
     LegacyKavlingOutput,
     LegacyLayoutResponse,
     LegacyRoomOutput,
@@ -557,18 +558,87 @@ def verify_geometry_invariants(geometry: FloorplanGeometry) -> InvariantsReport:
 
     privacy_safe = no_private_outdoor_door and no_private_outdoor_contact and no_pass_through_private
 
-    # Invariant 4: Vertical & Structural Lock
+    # Invariant 4: Vertical, Floor 2 Integrity & Structural Lock (Hard Cap <= 2 Floors)
     wet_stacked = True
     stair_aligned = True
+    f2_valid = len(geometry.floors) <= 2
     if len(geometry.floors) >= 2:
         f2 = geometry.floors[1]
+        f2_rooms = f2.rooms
+        f2_by_id = {r.id: r for r in f2_rooms}
+
+        # Floor 2: Bounds & Zero Overlap
+        for i in range(len(f2_rooms)):
+            a = f2_rooms[i]
+            if a.x < -eps or a.y < -eps or a.x + a.w > geometry.lot.width_m + 0.02 or a.y + a.h > geometry.lot.depth_m + 0.02:
+                f2_valid = False
+            for j in range(i + 1, len(f2_rooms)):
+                b = f2_rooms[j]
+                ox = min(a.x + a.w, b.x + b.w) - max(a.x, b.x)
+                oy = min(a.y + a.h, b.y + b.h) - max(a.y, b.y)
+                if ox > 0.01 and oy > 0.01:
+                    zero_overlap = False
+                    f2_valid = False
+                    break
+
+        # Floor 2: Full BFS Connectivity across all enclosed rooms
+        f2_enc_ids = {r.id for r in f2_rooms if r.is_enclosed}
+        f2_adj: dict[str, set[str]] = {rid: set() for rid in f2_enc_ids}
+        for d in f2.doors:
+            if d.from_room in f2_enc_ids and d.to_room in f2_enc_ids:
+                f2_adj[d.from_room].add(d.to_room)
+                f2_adj[d.to_room].add(d.from_room)
+        if f2_enc_ids:
+            start2 = next(iter(f2_enc_ids))
+            vis2 = {start2}
+            q2 = deque([start2])
+            while q2:
+                cur2 = q2.popleft()
+                for nxt2 in f2_adj[cur2]:
+                    if nxt2 not in vis2:
+                        vis2.add(nxt2)
+                        q2.append(nxt2)
+            if len(vis2) != len(f2_enc_ids):
+                all_connected = False
+                f2_valid = False
+
+        # Floor 2: Privacy & anti-awkward-door lock (no bed<->bed, bath<->bath, or private<->balcony doors)
+        f2_out_ids = {r.id for r in f2_rooms if not r.is_enclosed}
+        f2_priv_ids = {r.id for r in f2_rooms if r.room_type in _PRIVATE_NO_OUTDOOR_TYPES}
+        for d in f2.doors:
+            if (d.from_room in f2_out_ids and d.to_room in f2_priv_ids) or (
+                d.to_room in f2_out_ids and d.from_room in f2_priv_ids
+            ):
+                privacy_safe = False
+                f2_valid = False
+            ra = f2_by_id.get(d.from_room)
+            rb = f2_by_id.get(d.to_room)
+            if ra and rb:
+                if (ra.room_type == "BEDROOM" and rb.room_type == "BEDROOM") or (
+                    ra.room_type == "BATHROOM" and rb.room_type == "BATHROOM"
+                ):
+                    privacy_safe = False
+                    f2_valid = False
+
+        # Floor 2: Real-scale ergonomic check (same standards as Floor 1)
+        for r in f2_rooms:
+            f2_area = r.w * r.h
+            if r.room_type == "BEDROOM" and (min(r.w, r.h) < 1.95 or f2_area < 5.0):
+                real_scale = False
+                f2_valid = False
+            if r.room_type == "BATHROOM" and (min(r.w, r.h) < 1.15 or f2_area < 1.6 or f2_area > 6.2):
+                real_scale = False
+                f2_valid = False
+
         p1 = floor1.mep.pipe_shaft
         p2 = f2.mep.pipe_shaft
         wet_stacked = math.hypot(p1.x - p2.x, p1.y - p2.y) <= 0.35
         st1 = next((r for r in floor1.rooms if r.room_type == "STAIR_SLOT"), None)
-        st2 = next((r for r in f2.rooms if r.room_type == "STAIR_SLOT"), None)
+        st2 = next((r for r in f2_rooms if r.room_type == "STAIR_SLOT"), None)
         if st1 and st2:
-            stair_aligned = abs(st1.x - st2.x) <= 0.1 and abs(st1.y - st2.y) <= 0.1
+            stair_aligned = abs(st1.x - st2.x) <= 0.1 and abs(st1.y - st2.y) <= 0.1 and len(geometry.stairs) >= 1
+        else:
+            stair_aligned = False
 
     col_xs = sorted({c.x for c in floor1.columns})
     col_ys = sorted({c.y for c in floor1.columns})
@@ -588,6 +658,7 @@ def verify_geometry_invariants(geometry: FloorplanGeometry) -> InvariantsReport:
         and privacy_safe
         and wet_stacked
         and stair_aligned
+        and f2_valid
         and max_span <= 4.05
     )
     return InvariantsReport(
@@ -615,27 +686,31 @@ def _solve_single_option(
     prof: OccupantProfile = brief.occupant_profile
     region = REGIONS_BY_CODE[resolve_region_code(brief.region_code)]
 
-    # Strategy per option
+    # Strategy per option (honoring explicit requested_floors 1 or 2 while keeping max 2 floors)
     if option_code == "BUDGET_FIRST":
         label = "Opsi 1 · Efisien & Hemat Anggaran"
         ceiling_h = 3.0
         rear_ratio = 0.12
-        include_stage2 = False
+        include_stage2 = prof.requested_floors == 2
     elif option_code == "TROPICAL_COMFORT":
         label = "Opsi 2 · Kenyamanan Tropis & Sirkulasi Silang"
         ceiling_h = 3.4
         rear_ratio = 0.16
-        include_stage2 = prof.plan_stage2
+        include_stage2 = (
+            prof.requested_floors == 2
+            if prof.requested_floors is not None
+            else prof.plan_stage2
+        )
     else:
         label = "Opsi 3 · Siap Rumah Tumbuh (1 → 2 Lantai)"
         ceiling_h = 3.2
         rear_ratio = 0.14
-        include_stage2 = True
+        include_stage2 = prof.requested_floors != 1
 
     # Determine ergonomic sleeping-wing layout mode (Wide 3-Wing vs Compact 2-Wing + Spine)
     n_beds_req = max(1, min(prof.bedrooms_stage1, 4))
     n_baths_req = max(1, min(prof.bathrooms_stage1, 2))
-    wide_three_wing = W >= 6.4 and n_beds_req >= 2
+    wide_three_wing = W >= 6.4 and D >= 9.5 and n_beds_req >= 2
 
     # Cap bedrooms gracefully only when physically impossible to satisfy min 2.0m bedroom depth
     max_rows_possible = max(1, int((D - 3.6) // 2.15))
@@ -666,7 +741,7 @@ def _solve_single_option(
 
     min_band2_h = _r2(max(2.5, left_beds_n * (2.35 if prof.elderly_friendly else 2.20)))
     if not wide_three_wing:
-        min_service_h = 1.65 + (1.35 if (prof.include_mushola and D >= 10.5) else 0.0)
+        min_service_h = (2.65 if include_stage2 else 1.65) + (1.35 if (prof.include_mushola and D >= 10.5) else 0.0)
         min_band2_h = max(min_band2_h, min_service_h)
     else:
         need_tall_wet = n_baths_req >= 2 or prof.include_mushola or include_stage2
@@ -678,7 +753,7 @@ def _solve_single_option(
         if max_band1_allowed < 3.4:
             band3_h = _r2(max(0.8, band3_h - (3.4 - max_band1_allowed)))
             max_band1_allowed = _r2(D - band3_h - min_band2_h)
-        band1_h = _r2(max(3.0, max_band1_allowed))
+        band1_h = _r2(max(2.75 if D <= 6.5 else 3.0, max_band1_allowed))
         if prof.has_car:
             kitchen_h = _r2(_clamp(band1_h * 0.34, 1.35, 2.2))
             carport_h = _r2(band1_h - kitchen_h)
@@ -829,7 +904,11 @@ def _solve_single_option(
     # =========================================================================
     y_b2 = band1_h
     stair_ref: RoomGeometry | None = None
+    corr_f1: RoomGeometry | None = None
     bath1: RoomGeometry | None = None
+    f1_right_bed_end_y: float = y_b2
+    f1_right_wing_x: float = 0.0
+    f1_right_wing_w: float = 0.0
 
     if wide_three_wing:
         # 3-Column Contemporary Plan: [Left Sleeping Wing] | [Central Gallery Corridor] | [Right Wing + Compact Wet Core]
@@ -839,6 +918,8 @@ def _solve_single_option(
         right_w = _r2(wing_rem - left_w)
         spine_x = left_w
         right_x = _r2(left_w + spine_w)
+        f1_right_wing_x = right_x
+        f1_right_wing_w = right_w
 
         # Left Wing: Bedrooms 1 .. left_beds_n
         l_weights = [1.12] + [1.0] * (left_beds_n - 1)
@@ -863,7 +944,7 @@ def _solve_single_option(
             ly = _r2(ly + bh)
 
         # Center Spine: Continuous Gallery Corridor (connects Living -> All Bedrooms, Baths, Mushola -> Rear Garden)
-        _add_room(
+        corr_f1 = _add_room(
             name="Koridor Utama",
             room_type="CORRIDOR",
             legacy_type="living",
@@ -898,8 +979,10 @@ def _solve_single_option(
                     enclosed=True,
                 )
                 ry = _r2(ry + rbh)
+            f1_right_bed_end_y = ry
         else:
             wet_block_h = band2_h
+            f1_right_bed_end_y = y_b2
 
         # Split bottom Right Wing (right_w × wet_block_h) into compact ergonomic sub-cells
         # Inner sub-column (<= 2.1 m wide, touches Corridor directly!) holds main KM/WC (+ Mushola or Stair)
@@ -917,14 +1000,14 @@ def _solve_single_option(
                     "bath",
                     "SERVIS",
                     1.05,
-                    1.30,
+                    1.25,
                     True,
                 )
             ]
-            if include_stage2 and wet_block_h >= 2.40:
-                inner_slots.insert(0, ("Slot Tangga Lt.2", "STAIR_SLOT", "living", "SEMI_PUBLIK", 0.95, 1.10, True))
-            elif prof.include_mushola and wet_block_h >= 2.40:
-                inner_slots.append(("Mushola", "MUSHOLA", "living", "PRIVAT", 0.95, 1.10, True))
+            if include_stage2 and wet_block_h >= 2.25:
+                inner_slots.insert(0, ("Slot Tangga Lt.2", "STAIR_SLOT", "living", "SEMI_PUBLIK", 0.95, 1.05, True))
+            elif prof.include_mushola and wet_block_h >= 2.35:
+                inner_slots.append(("Mushola", "MUSHOLA", "living", "PRIVAT", 0.95, 1.05, True))
             elif (inner_w * wet_block_h) > 4.8 and wet_block_h >= 2.4:
                 inner_slots.append(("Area Servis", "OUTDOOR_GARDEN", "garden", "SERVIS", 0.8, 0.9, False))
 
@@ -1066,10 +1149,10 @@ def _solve_single_option(
                     1.35,
                 )
             ]
-            if include_stage2 and wet_block_h >= 2.55:
-                bath_slots.insert(0, ("Slot Tangga Lt.2", "STAIR_SLOT", "living", "SEMI_PUBLIK", 0.9, 1.15))
-            elif prof.include_mushola and wet_block_h >= 2.55:
-                bath_slots.append(("Mushola", "MUSHOLA", "living", "PRIVAT", 0.9, 1.15))
+            if include_stage2 and wet_block_h >= 2.25:
+                bath_slots.insert(0, ("Slot Tangga Lt.2", "STAIR_SLOT", "living", "SEMI_PUBLIK", 0.9, 1.05))
+            elif prof.include_mushola and wet_block_h >= 2.35:
+                bath_slots.append(("Mushola", "MUSHOLA", "living", "PRIVAT", 0.9, 1.05))
 
             bs_heights = _split_lengths(wet_block_h, [s[4] for s in bath_slots], [s[5] for s in bath_slots])
             iy = ry
@@ -1115,6 +1198,18 @@ def _solve_single_option(
                 corr_w = _r2(max(0.85, rem_w * 0.38))
                 service_w = _r2(rem_w - corr_w)
 
+            # Ensure corridor opens >= 0.65 m cleanly into either Living or Kitchen (never half-split by partition)
+            left_ov = max(0.0, min(pub_w, bed_w + corr_w) - bed_w)
+            right_ov = max(0.0, (bed_w + corr_w) - max(pub_w, bed_w))
+            if max(left_ov, right_ov) < 0.65:
+                shift = _r2(0.68 - max(left_ov, right_ov))
+                if (bed_w - shift) >= 2.15 and (service_w + shift) <= 2.10:
+                    bed_w = _r2(bed_w - shift)
+                    service_w = _r2(W - bed_w - corr_w)
+                elif (service_w - shift) >= 1.35:
+                    service_w = _r2(service_w - shift)
+                    bed_w = _r2(W - corr_w - service_w)
+
             # Left: Stacked Bedrooms
             l_weights = [1.12] + [1.0] * (left_beds_n - 1)
             l_mins = [2.35 if prof.elderly_friendly else 2.15] + [2.05] * (left_beds_n - 1)
@@ -1139,7 +1234,7 @@ def _solve_single_option(
 
             # Middle: Continuous Gallery Corridor (connects Living/Kitchen to all Bedrooms, Bath, Mushola, Rear Garden)
             corr_x = bed_w
-            _add_room(
+            corr_f1 = _add_room(
                 name="Koridor Utama",
                 room_type="CORRIDOR",
                 legacy_type="living",
@@ -1153,14 +1248,16 @@ def _solve_single_option(
 
             # Right: Compact Wet-Zone / Utility Core (Bath <= 2.0m x 2.0m + optional Stair / Mushola + Service Court)
             srv_x = _r2(corr_x + corr_w)
+            f1_right_wing_x = srv_x
+            f1_right_wing_w = service_w
             srv_slots: list[tuple[str, str, str, str, float, float, bool]] = []
-            if include_stage2 and band2_h >= 3.2:
-                srv_slots.append(("Slot Tangga Lt.2", "STAIR_SLOT", "living", "SEMI_PUBLIK", 1.1, 1.35, True))
-            if prof.include_mushola and band2_h >= (4.3 if include_stage2 else 3.1):
-                srv_slots.append(("Mushola", "MUSHOLA", "living", "PRIVAT", 1.0, 1.25, True))
+            if include_stage2 and band2_h >= 2.45:
+                srv_slots.append(("Slot Tangga Lt.2", "STAIR_SLOT", "living", "SEMI_PUBLIK", 1.0, 1.15, True))
+            if prof.include_mushola and band2_h >= (4.1 if include_stage2 else 3.0):
+                srv_slots.append(("Mushola", "MUSHOLA", "living", "PRIVAT", 0.95, 1.15, True))
 
             # Cap bathroom height so area stays realistic (<= 4.2 m^2), giving excess height to Service Garden
-            bath_target_h = _r2(_clamp(3.0 / max(service_w, 1.3), 1.45, 2.05))
+            bath_target_h = _r2(_clamp(2.8 / max(service_w, 1.3), 1.30, 1.95))
             srv_slots.append(
                 (
                     "KM/WC Utama (Ramah Lansia)" if prof.elderly_friendly else "KM/WC Utama",
@@ -1213,10 +1310,13 @@ def _solve_single_option(
                     stair_ref = created
                 sy = _r2(sy + sh)
         else:
-            # Ultra-narrow lot (W = 4.0 .. 4.69 m): 2 columns (Bedroom Left | Corridor + Bath Right)
-            bed_w = _r2(max(2.15, W * 0.56))
+            # Ultra-narrow lot (W = 4.0 .. 4.69 m): 2 columns (Bedroom Left | Corridor/Stair + Bath Right)
+            bed_w = _r2(max(2.30 if (left_beds_n == 1 and band2_h < 2.35) else 2.15, W * 0.56))
             srv_w = _r2(W - bed_w)
-            l_heights = _split_lengths(band2_h, [1.0] * left_beds_n, [2.1] * left_beds_n)
+            f1_right_wing_x = bed_w
+            f1_right_wing_w = srv_w
+            l_weights = [1.0] * (left_beds_n - 1) + [1.08] if left_beds_n >= 2 else [1.0]
+            l_heights = _split_lengths(band2_h, l_weights, [2.08] * left_beds_n)
             ly = y_b2
             for idx_b, bh in enumerate(l_heights, start=1):
                 _add_room(
@@ -1231,19 +1331,39 @@ def _solve_single_option(
                     enclosed=True,
                 )
                 ly = _r2(ly + bh)
-            bath_h = _r2(_clamp(band2_h * 0.38, 1.35, 1.95))
+            # Ensure right-side corridor/stair shares >= 0.85 m of wall with the rear-most bedroom
+            if left_beds_n >= 2:
+                min_corr_h = _r2(sum(l_heights[:-1]) + 0.88)
+                max_bath_h = _r2(max(1.20, band2_h - min_corr_h))
+                bath_h = _r2(_clamp(band2_h * 0.36, 1.20, min(1.85, max_bath_h)))
+            else:
+                bath_h = _r2(_clamp(band2_h * 0.42, 1.25, 1.85))
             corr_h = _r2(band2_h - bath_h)
-            _add_room(
-                name="Koridor Utama",
-                room_type="CORRIDOR",
-                legacy_type="living",
-                zone="SEMI_PUBLIK",
-                x=bed_w,
-                y=y_b2,
-                w=srv_w,
-                h=corr_h,
-                enclosed=True,
-            )
+            if include_stage2:
+                stair_ref = _add_room(
+                    name="Slot Tangga & Koridor Lt.2",
+                    room_type="STAIR_SLOT",
+                    legacy_type="living",
+                    zone="SEMI_PUBLIK",
+                    x=bed_w,
+                    y=y_b2,
+                    w=srv_w,
+                    h=corr_h,
+                    enclosed=True,
+                )
+                corr_f1 = stair_ref
+            else:
+                corr_f1 = _add_room(
+                    name="Koridor Utama",
+                    room_type="CORRIDOR",
+                    legacy_type="living",
+                    zone="SEMI_PUBLIK",
+                    x=bed_w,
+                    y=y_b2,
+                    w=srv_w,
+                    h=corr_h,
+                    enclosed=True,
+                )
             bath1 = _add_room(
                 name="KM/WC Utama",
                 room_type="BATHROOM",
@@ -1317,14 +1437,14 @@ def _solve_single_option(
     stairs_list: list[StairSpec] = []
 
     # =========================================================================
-    # STAGE 2 (Lantai 2) — Stacked Wet-Zone & Vertically Aligned Stair Volume
+    # STAGE 2 (Lantai 2) — Structurally Supported Footprint, Gallery Corridor,
+    #                      Stacked Wet-Zone (1 MEP Shaft), & Aligned Stair Void
     # =========================================================================
     if include_stage2:
         rooms_f2: list[RoomGeometry] = []
-        f2_core_y = terrace_h
-        f2_core_end = y_b3
-        f2_left_w = _r2(min(W * 0.5, max(2.4, bath1.x)))
+        assert corr_f1 is not None and stair_ref is not None, "Floor 2 requires aligned Floor 1 corridor & stair slot."
 
+        # Front Pavilion Lt.2: Balcony over Terrace + Upper Family Lounge over Living + Study over Kitchen
         rooms_f2.append(
             RoomGeometry(
                 id="f2_balcony",
@@ -1343,63 +1463,110 @@ def _solve_single_option(
         rooms_f2.append(
             RoomGeometry(
                 id="f2_lounge",
-                name="Ruang Keluarga Atas (Lt.2)",
+                name="Ruang Keluarga Lt.2",
                 room_type="LIVING",
                 legacy_type="living",
                 zone="SEMI_PUBLIK",
                 x=0.0,
-                y=f2_core_y,
+                y=terrace_h,
                 w=pub_w,
-                h=_r2(band1_h - f2_core_y),
+                h=_r2(band1_h - terrace_h),
                 ceiling_height_m=3.0,
                 is_enclosed=True,
-                furniture=_make_furniture("LIVING", 0.0, f2_core_y, pub_w, _r2(band1_h - f2_core_y)),
+                furniture=_make_furniture("LIVING", 0.0, terrace_h, pub_w, _r2(band1_h - terrace_h)),
             )
         )
+        study_h = _r2(band1_h - carport_h)
+        if study_h >= 1.1:
+            rooms_f2.append(
+                RoomGeometry(
+                    id="f2_study",
+                    name="Ruang Kerja & Belajar Lt.2",
+                    room_type="LIVING",
+                    legacy_type="living",
+                    zone="SEMI_PUBLIK",
+                    x=pub_w,
+                    y=carport_h,
+                    w=car_w,
+                    h=study_h,
+                    ceiling_height_m=3.0,
+                    is_enclosed=True,
+                )
+            )
 
-        # Left sleeping suite Lt.2
-        f2_span = _r2(f2_core_end - band1_h)
-        b_top = _r2(f2_span * 0.52)
-        b_bot = _r2(f2_span - b_top)
-        rooms_f2.append(
-            RoomGeometry(
-                id="f2_kt_a",
-                name="Kamar Tidur Anak 1 (Lt.2)",
-                room_type="BEDROOM",
-                legacy_type="bedroom",
-                zone="PRIVAT",
-                x=0.0,
-                y=band1_h,
-                w=f2_left_w,
-                h=b_top,
-                ceiling_height_m=3.0,
-                is_enclosed=True,
-                furniture=_make_furniture("BEDROOM", 0.0, band1_h, f2_left_w, b_top),
+        # Left Sleeping Suite Lt.2 (aligned strictly to 0 .. corr_f1.x, zero overlap with corridor!)
+        f2_left_w = corr_f1.x
+        if band2_h >= 4.4 and (f2_left_w * (band2_h / 2.0)) >= 5.25:
+            f2_l_heights = _split_lengths(band2_h, [1.05, 1.0], [2.1, 2.1])
+            rooms_f2.append(
+                RoomGeometry(
+                    id="f2_kt_a",
+                    name="Kamar Tidur Anak 1 (Lt.2)",
+                    room_type="BEDROOM",
+                    legacy_type="bedroom",
+                    zone="PRIVAT",
+                    x=0.0,
+                    y=y_b2,
+                    w=f2_left_w,
+                    h=f2_l_heights[0],
+                    ceiling_height_m=3.0,
+                    is_enclosed=True,
+                    furniture=_make_furniture("BEDROOM", 0.0, y_b2, f2_left_w, f2_l_heights[0]),
+                )
             )
-        )
-        rooms_f2.append(
-            RoomGeometry(
-                id="f2_kt_b",
-                name="Kamar Tidur / Ruang Kerja (Lt.2)",
-                room_type="BEDROOM",
-                legacy_type="bedroom",
-                zone="PRIVAT",
-                x=0.0,
-                y=_r2(band1_h + b_top),
-                w=f2_left_w,
-                h=b_bot,
-                ceiling_height_m=3.0,
-                is_enclosed=True,
-                furniture=_make_furniture("BEDROOM", 0.0, _r2(band1_h + b_top), f2_left_w, b_bot),
+            rooms_f2.append(
+                RoomGeometry(
+                    id="f2_kt_b",
+                    name="Kamar Tidur Anak 2 (Lt.2)",
+                    room_type="BEDROOM",
+                    legacy_type="bedroom",
+                    zone="PRIVAT",
+                    x=0.0,
+                    y=_r2(y_b2 + f2_l_heights[0]),
+                    w=f2_left_w,
+                    h=f2_l_heights[1],
+                    ceiling_height_m=3.0,
+                    is_enclosed=True,
+                    furniture=_make_furniture("BEDROOM", 0.0, _r2(y_b2 + f2_l_heights[0]), f2_left_w, f2_l_heights[1]),
+                )
             )
-        )
-
-        # Exact vertically aligned Stair Slot
-        if stair_ref is not None:
-            sx, sy, sw, sh = stair_ref.x, stair_ref.y, stair_ref.w, stair_ref.h
         else:
-            sx, sy, sw, sh = pub_w, carport_h, _r2(min(car_w, 2.0)), _r2(min(band1_h - carport_h, 2.2))
+            rooms_f2.append(
+                RoomGeometry(
+                    id="f2_kt_a",
+                    name="Kamar Tidur Atas (Lt.2)",
+                    room_type="BEDROOM",
+                    legacy_type="bedroom",
+                    zone="PRIVAT",
+                    x=0.0,
+                    y=y_b2,
+                    w=f2_left_w,
+                    h=band2_h,
+                    ceiling_height_m=3.0,
+                    is_enclosed=True,
+                    furniture=_make_furniture("BEDROOM", 0.0, y_b2, f2_left_w, band2_h),
+                )
+            )
 
+        # Gallery Corridor Lt.2 (aligned directly above Floor 1 Koridor Utama — unless ultra-narrow where Stair IS Corridor)
+        if corr_f1.id != stair_ref.id:
+            rooms_f2.append(
+                RoomGeometry(
+                    id="f2_corridor",
+                    name="Koridor Lt.2",
+                    room_type="CORRIDOR",
+                    legacy_type="living",
+                    zone="SEMI_PUBLIK",
+                    x=corr_f1.x,
+                    y=corr_f1.y,
+                    w=corr_f1.w,
+                    h=corr_f1.h,
+                    ceiling_height_m=3.0,
+                    is_enclosed=True,
+                )
+            )
+
+        # Exact vertically aligned Stair Volume + Floor 2 slab void metadata
         rooms_f2.append(
             RoomGeometry(
                 id="f2_stair",
@@ -1407,10 +1574,10 @@ def _solve_single_option(
                 room_type="STAIR_SLOT",
                 legacy_type="living",
                 zone="SEMI_PUBLIK",
-                x=sx,
-                y=sy,
-                w=sw,
-                h=sh,
+                x=stair_ref.x,
+                y=stair_ref.y,
+                w=stair_ref.w,
+                h=stair_ref.h,
                 ceiling_height_m=3.0,
                 is_enclosed=True,
             )
@@ -1420,15 +1587,15 @@ def _solve_single_option(
                 id="stair_1",
                 from_level=1,
                 to_level=2,
-                x=sx,
-                z=sy,
-                width=sw,
-                depth=sh,
+                x=stair_ref.x,
+                z=stair_ref.y,
+                width=stair_ref.w,
+                depth=stair_ref.h,
                 direction="south",
             )
         )
 
-        # Exact vertically stacked KM/WC Lt.2 directly above bath1 (1 MEP pipe shaft!)
+        # Exact vertically stacked KM/WC Lt.2 directly above bath1 (1 unified MEP pipe shaft!)
         rooms_f2.append(
             RoomGeometry(
                 id="f2_bath",
@@ -1445,6 +1612,83 @@ def _solve_single_option(
                 furniture=_make_furniture("BATHROOM", bath1.x, bath1.y, bath1.w, bath1.h),
             )
         )
+
+        # Mirror enclosed right-wing upper bedroom bay in wide_three_wing mode (100% supported by Floor 1 walls!)
+        if wide_three_wing and (f1_right_bed_end_y - y_b2) >= 2.0:
+            r2_top_h = _r2(f1_right_bed_end_y - y_b2)
+            rooms_f2.append(
+                RoomGeometry(
+                    id="f2_kt_r",
+                    name="Kamar Tidur Tamu (Lt.2)",
+                    room_type="BEDROOM",
+                    legacy_type="bedroom",
+                    zone="PRIVAT",
+                    x=f1_right_wing_x,
+                    y=y_b2,
+                    w=f1_right_wing_w,
+                    h=r2_top_h,
+                    ceiling_height_m=3.0,
+                    is_enclosed=True,
+                    furniture=_make_furniture("BEDROOM", f1_right_wing_x, y_b2, f1_right_wing_w, r2_top_h),
+                )
+            )
+            # Outer wet-zone side becomes open Service Balcony Lt.2 (daylight & cross-ventilation for f2_bath!)
+            outer_b2_x = _r2(bath1.x + bath1.w)
+            outer_b2_w = _r2(W - outer_b2_x)
+            if outer_b2_w >= 0.6 and (y_b3 - f1_right_bed_end_y) >= 1.2:
+                rooms_f2.append(
+                    RoomGeometry(
+                        id="f2_service_balcony",
+                        name="Balkon Servis & Jemur Lt.2",
+                        room_type="OUTDOOR_GARDEN",
+                        legacy_type="garden",
+                        zone="SERVIS",
+                        x=outer_b2_x,
+                        y=f1_right_bed_end_y,
+                        w=outer_b2_w,
+                        h=_r2(y_b3 - f1_right_bed_end_y),
+                        ceiling_height_m=0.0,
+                        is_enclosed=False,
+                    )
+                )
+        elif corr_f1.id != stair_ref.id:
+            # Compact mode: fill any gap between f2_stair and f2_bath (e.g. above Mushola) & rear service balcony
+            gap_y = _r2(stair_ref.y + stair_ref.h)
+            gap_h = _r2(bath1.y - gap_y)
+            if gap_h >= 0.85:
+                rooms_f2.append(
+                    RoomGeometry(
+                        id="f2_storage",
+                        name="Ruang Penyimpanan Lt.2",
+                        room_type="LIVING",
+                        legacy_type="living",
+                        zone="SEMI_PUBLIK",
+                        x=stair_ref.x,
+                        y=gap_y,
+                        w=stair_ref.w,
+                        h=gap_h,
+                        ceiling_height_m=3.0,
+                        is_enclosed=True,
+                    )
+                )
+            tail_y = _r2(bath1.y + bath1.h)
+            tail_h = _r2(y_b3 - tail_y)
+            if tail_h >= 0.65:
+                rooms_f2.append(
+                    RoomGeometry(
+                        id="f2_service_balcony",
+                        name="Balkon Servis & Jemur Lt.2",
+                        room_type="OUTDOOR_GARDEN",
+                        legacy_type="garden",
+                        zone="SERVIS",
+                        x=bath1.x,
+                        y=tail_y,
+                        w=bath1.w,
+                        h=tail_h,
+                        ceiling_height_m=0.0,
+                        is_enclosed=False,
+                    )
+                )
 
         doors_f2, windows_f2, openings_f2 = _build_doors_windows_and_openings(
             rooms_f2, elderly_friendly=False, width_m=W, depth_m=D
@@ -1530,14 +1774,8 @@ def solve_three_options(brief: ParsedBrief) -> list[FloorplanGeometry]:
     ]
 
 
-def to_frontend_legacy_layout(
-    geometry: FloorplanGeometry,
-    custom_analysis: str | None = None,
-    analysis_points: list[str] | None = None,
-) -> LegacyLayoutResponse:
-    """Adapt canonical FloorplanGeometry to Frontend layoutApi.js contract + optional openings[]/stairs[]/analisis_poin[]."""
-    floor1 = geometry.floors[0]
-    ruangan = [
+def _to_legacy_rooms(rooms: list[RoomGeometry]) -> list[LegacyRoomOutput]:
+    return [
         LegacyRoomOutput(
             id=r.id,
             nama=r.name,
@@ -1548,7 +1786,25 @@ def to_frontend_legacy_layout(
             l=_r2(r.h),
             tinggi=_r2(r.ceiling_height_m if r.is_enclosed else 0.0),
         )
-        for r in floor1.rooms
+        for r in rooms
+    ]
+
+
+def to_frontend_legacy_layout(
+    geometry: FloorplanGeometry,
+    custom_analysis: str | None = None,
+    analysis_points: list[str] | None = None,
+) -> LegacyLayoutResponse:
+    """Adapt canonical FloorplanGeometry to Frontend layoutApi.js contract + multi-floor floors[]/openings[]/stairs[]."""
+    floor1 = geometry.floors[0]
+    legacy_floors = [
+        LegacyFloorOutput(
+            level=fl.level,
+            wall_height=_r2(fl.ceiling_height_m),
+            ruangan=_to_legacy_rooms(fl.rooms),
+            openings=list(fl.openings),
+        )
+        for fl in geometry.floors[:2]
     ]
     return LegacyLayoutResponse(
         kavling=LegacyKavlingOutput(
@@ -1558,8 +1814,10 @@ def to_frontend_legacy_layout(
         ),
         analisis_ruang=(custom_analysis or geometry.summary_id).strip(),
         analisis_poin=list(analysis_points or []),
+        jumlah_lantai=len(legacy_floors),
         wall_height=_r2(floor1.ceiling_height_m),
-        ruangan=ruangan,
+        ruangan=legacy_floors[0].ruangan,
         openings=list(floor1.openings),
+        floors=legacy_floors,
         stairs=list(geometry.stairs),
     )

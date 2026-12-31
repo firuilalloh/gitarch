@@ -222,6 +222,10 @@ async def start_agent_run(
     t1_ms = int((time.perf_counter() - t0) * 1000)
     run_state["model_used"] = model_used
     run_state["plan_steps"] = brief.plan_steps
+    if brief.floor_cap_applied:
+        run_state["warnings"].append(
+            "Konfigurasi hunian dibatasi maksimal 2 lantai untuk keandalan struktur rumah tinggal; permintaan di atas 2 lantai disesuaikan otomatis menjadi 2 lantai penuh."
+        )
 
     # Persist initial project & agent_runs record to Supabase (strictly honoring live RLS policies)
     if db is not None:

@@ -69,6 +69,13 @@ def test_full_8_tool_hitl_state_machine_and_409_guards(monkeypatch: pytest.Monke
     assert exc_dup.value.status_code == 409
 
     # Strict zero-simulation guard: Gate #2 without real HTTPS webhook URL MUST reject with 400
+    from dataclasses import replace as dc_replace
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(
+        "app.agent.webhook_dispatcher.get_settings",
+        lambda: dc_replace(get_settings(), partner_webhook_url=""),
+    )
     with pytest.raises(HTTPException) as exc_no_url:
         request_dispatch_gate2(run["id"], RequestDispatchRequest(), user_id="user-test-1", db=None)
     assert exc_no_url.value.status_code == 400

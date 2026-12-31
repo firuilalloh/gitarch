@@ -114,17 +114,45 @@ def generate_pdf_dossier(
     )
     story.append(t_rooms)
 
+    if len(geometry.floors) >= 2:
+        story.append(Paragraph("Daftar Ruang & Dimensi Presisi (Lantai 2)", h2_style))
+        f2_rows = [["ID", "Nama Ruang", "Zona", "Koordinat (x,y)", "Ukuran (m)", "Luas (m²)"]]
+        for r in geometry.floors[1].rooms:
+            f2_rows.append([r.id, r.name, r.zone, f"({r.x:.2f}, {r.y:.2f})", f"{r.w:.2f} × {r.h:.2f}", f"{r.w * r.h:.2f}"])
+        t_rooms_f2 = Table(f2_rows, colWidths=[14 * mm, 56 * mm, 26 * mm, 30 * mm, 28 * mm, 24 * mm])
+        t_rooms_f2.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), indigo),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTSIZE", (0, 0), (-1, -1), 7.8),
+                    ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+                    ("PADDING", (0, 0), (-1, -1), 4),
+                ]
+            )
+        )
+        story.append(t_rooms_f2)
+
     if mode == "builder":
         f1 = geometry.floors[0]
         story.append(Paragraph("Catatan Teknis Lapangan (Kolom SNI 1726 & Titik MEP)", h2_style))
         mep = f1.mep
         tech_lines = [
+            f"• Jumlah Lantai Terencana: {len(geometry.floors)} lantai (maksimal 2 lantai hunian).",
             f"• Jumlah Titik Kolom Struktur SNI: {len(f1.columns)} titik (bentang maks {geometry.invariants_verified.max_column_span_m:.2f} m).",
             f"• Shaft Pipa Air Kotor/Bersih (Wet-Zone): koordinat ({mep.pipe_shaft.x:.2f}, {mep.pipe_shaft.y:.2f}) m.",
             f"• Septictank: ({mep.septictank.x:.2f}, {mep.septictank.y:.2f}) m | Sumur Bersih: ({mep.clean_water_well.x:.2f}, {mep.clean_water_well.y:.2f}) m (jarak {audit.septic_to_well_distance_m:.2f} m).",
             f"• Arah Talang Atap (Bebas Rembes Tetangga): {', '.join(mep.roof_drain_directions)}.",
             f"• Instalasi Listrik: {mep.electrical_points.lamps} lampu, {mep.electrical_points.sockets} stopkontak, {mep.electrical_points.ac_points} titik AC, MCB {mep.electrical_points.mcb_va} VA.",
         ]
+        if geometry.stairs:
+            st = geometry.stairs[0]
+            tech_lines.insert(
+                2,
+                f"• Bukaan Void Tangga Lantai 2: koordinat ({st.x:.2f}, {st.z:.2f}) m · ukuran {st.width:.2f} × {st.depth:.2f} m (sejajar vertikal Lt. 1–2).",
+            )
         for line in tech_lines:
             story.append(Paragraph(xml_escape(line), body_style))
     else:

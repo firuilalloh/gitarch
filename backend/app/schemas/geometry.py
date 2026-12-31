@@ -22,6 +22,7 @@ class OccupantProfile(BaseModel):
     has_car: bool = True
     bedrooms_stage1: int = Field(default=2, ge=1, le=5)
     bathrooms_stage1: int = Field(default=1, ge=1, le=3)
+    requested_floors: int | None = Field(default=None, ge=1, le=2)
     plan_stage2: bool = True
     future_proof_foundation: bool = True
 
@@ -29,7 +30,7 @@ class OccupantProfile(BaseModel):
 class ParsedBrief(BaseModel):
     """Strict Pydantic contract for Tool #1 (parse_brief_and_site) output from LLM or fallback."""
 
-    title: str = Field(default="Rencana Rumah Tropis", min_length=2, max_length=140)
+    title: str = Field(default="Rencana Hunian Modern", min_length=2, max_length=140)
     region_code: str = Field(default="sleman_diy")
     lot_shape: LotShape = "rectangular"
     lot_width_m: float = Field(default=6.0, ge=4.0, le=20.0)
@@ -38,6 +39,7 @@ class ParsedBrief(BaseModel):
     soil_type: SoilType = "DATAR_KERAS"
     target_budget_idr: int = Field(default=180_000_000, ge=50_000_000, le=5_000_000_000)
     occupant_profile: OccupantProfile = Field(default_factory=OccupantProfile)
+    floor_cap_applied: bool = False
     preferensi_summary: str = Field(default="", max_length=600)
     plan_steps: list[str] = Field(default_factory=list)
 
@@ -205,6 +207,7 @@ class LegacyGenerateLayoutRequest(BaseModel):
     panjang: float = Field(default=10.0, ge=6.0, le=30.0)
     kamarTidur: int = Field(default=2, ge=1, le=5)
     kamarMandi: int = Field(default=1, ge=1, le=3)
+    jumlahLantai: int | None = Field(default=None, ge=1, le=2)
     preferensi: str = Field(default="", max_length=2000)
     layoutSaatIni: dict[str, Any] | None = None
     model: str | None = None
@@ -221,6 +224,13 @@ class LegacyRoomOutput(BaseModel):
     tinggi: float
 
 
+class LegacyFloorOutput(BaseModel):
+    level: int = Field(ge=1, le=2)
+    wall_height: float = 3.2
+    ruangan: list[LegacyRoomOutput]
+    openings: list[OpeningSpec] = Field(default_factory=list)
+
+
 class LegacyKavlingOutput(BaseModel):
     lebar: float
     panjang: float
@@ -231,7 +241,9 @@ class LegacyLayoutResponse(BaseModel):
     kavling: LegacyKavlingOutput
     analisis_ruang: str
     analisis_poin: list[str] = Field(default_factory=list)
+    jumlah_lantai: int = Field(default=1, ge=1, le=2)
     wall_height: float = 3.2
     ruangan: list[LegacyRoomOutput]
     openings: list[OpeningSpec] = Field(default_factory=list)
+    floors: list[LegacyFloorOutput] = Field(default_factory=list)
     stairs: list[StairSpec] = Field(default_factory=list)

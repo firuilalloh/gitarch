@@ -338,3 +338,116 @@ def test_multi_provider_consensus_and_specialist_advisory_pipeline(monkeypatch: 
         assert len(m_adv["contributors"]) == 5
 
     gw.reset_gateway_state()
+
+
+def test_generate_layout_floor_count_controls_and_max_two_cap(monkeypatch: object) -> None:
+    import app.agent.llm_gateway as gw
+    from app.core.rate_limit import rate_limiter
+
+    gw.reset_gateway_state()
+    rate_limiter.clear()
+
+    # Fast deterministic mode without waiting for external APIs
+    async def _no_remote(provider: str, **kwargs: object) -> tuple[dict[str, object] | None, str | None]:
+        return None, None
+
+    monkeypatch.setattr(gw, "_invoke_provider_json", _no_remote)  # type: ignore[attr-defined]
+
+    # 1. Explicit jumlahLantai=1 -> strictly 1 floor, zero stairs
+    r1 = client.post(
+        "/api/generate-layout",
+        json={
+            "lebar": 7,
+            "panjang": 12,
+            "kamarTidur": 2,
+            "kamarMandi": 1,
+            "jumlahLantai": 1,
+            "preferensi": "Rumah minimalis modern terang dengan taman",
+            "model": "auto",
+        },
+    )
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1["jumlah_lantai"] == 1
+    assert len(d1["floors"]) == 1
+    assert d1["floors"][0]["level"] == 1
+    assert d1["stairs"] == []
+    assert "Konfigurasi Ruang (1 Lantai)" in d1["analisis_ruang"]
+
+    # 2. Explicit jumlahLantai=2 -> full 2 floors + aligned stair void + Stage 2 RAB
+    r2 = client.post(
+        "/api/generate-layout",
+        json={
+            "lebar": 8,
+            "panjang": 12,
+            "kamarTidur": 3,
+            "kamarMandi": 2,
+            "jumlahLantai": 2,
+            "preferensi": "Hunian modern 2 lantai untuk keluarga di Bandung",
+            "model": "fast",
+        },
+    )
+    assert r2.status_code == 200
+    d2 = r2.json()
+    assert d2["jumlah_lantai"] == 2
+    assert len(d2["floors"]) == 2
+    assert d2["floors"][0]["level"] == 1
+    assert d2["floors"][1]["level"] == 2
+    assert len(d2["floors"][1]["ruangan"]) >= 5
+    assert len(d2["floors"][1]["openings"]) >= 4
+    assert len(d2["stairs"]) == 1
+    assert "Konfigurasi Ruang (2 Lantai)" in d2["analisis_ruang"]
+    assert "Estimasi Tahap 2" in d2["analisis_ruang"]
+
+    # 3. Hard schema rejection for jumlahLantai > 2 or < 1
+    r3 = client.post(
+        "/api/generate-layout",
+        json={"lebar": 8, "panjang": 12, "kamarTidur": 3, "kamarMandi": 2, "jumlahLantai": 3},
+    )
+    assert r3.status_code == 422
+
+    r0 = client.post(
+        "/api/generate-layout",
+        json={"lebar": 8, "panjang": 12, "kamarTidur": 2, "kamarMandi": 1, "jumlahLantai": 0},
+    )
+    assert r0.status_code == 422
+
+    # 4. Free-text request for "3 lantai" without jumlahLantai -> clamped cleanly to 2 floors with explicit notice
+    r_cap = client.post(
+        "/api/generate-layout",
+        json={
+            "lebar": 6,
+            "panjang": 10,
+            "kamarTidur": 2,
+            "kamarMandi": 1,
+            "preferensi": "Buatkan rumah modern 3 lantai dengan rooftop di Sleman",
+            "model": "auto",
+        },
+    )
+    assert r_cap.status_code == 200
+    d_cap = r_cap.json()
+    assert d_cap["jumlah_lantai"] == 2
+    assert len(d_cap["floors"]) == 2
+    assert len(d_cap["stairs"]) == 1
+    assert any("Batas Lantai Hunian" in pt for pt in d_cap["analisis_poin"])
+
+    # 5. Water tank capacity ("toren 1000 lt") must NOT trigger floor-cap or 2-floor mode
+    r_tank = client.post(
+        "/api/generate-layout",
+        json={
+            "lebar": 6,
+            "panjang": 10,
+            "kamarTidur": 2,
+            "kamarMandi": 1,
+            "preferensi": "Rumah 1 lantai saja dengan area servis dan toren air 1000 lt di belakang",
+            "model": "auto",
+        },
+    )
+    assert r_tank.status_code == 200
+    d_tank = r_tank.json()
+    assert d_tank["jumlah_lantai"] == 1
+    assert len(d_tank["floors"]) == 1
+    assert d_tank["stairs"] == []
+    assert not any("Batas Lantai Hunian" in pt for pt in d_tank["analisis_poin"])
+
+    gw.reset_gateway_state()
